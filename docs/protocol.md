@@ -1,4 +1,4 @@
-# AntriKampus --- Communication Protocol
+# AntriKampus — Communication Protocol
 
 | Informasi | Keterangan |
 | --- | --- |
