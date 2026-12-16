@@ -1,11 +1,11 @@
-# AntriKampus --- System Design Document
+# AntriKampus — System Design Document
 
 | Informasi | Keterangan |
 | --- | --- |
 | Nama produk | AntriKampus |
 | Nama dokumen | System Design Document |
 | Versi | 1.0 |
-| Status | Draft --- acuan desain implementasi |
+| Status | Draft — acuan desain implementasi |
 | Tanggal | 15 Desember 2026 |
 | Acuan utama | `PRD.md` v1.0 dan `protocol.md` v1.0 |
 | Teknologi | Python 3, Tkinter, TCP Socket, JSON, Threading, SQLite |
