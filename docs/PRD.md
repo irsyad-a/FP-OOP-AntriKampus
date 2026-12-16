@@ -1,11 +1,11 @@
-# AntriKampus --- Product Requirements Document (PRD)
+# AntriKampus — Product Requirements Document (PRD)
 
 | Informasi | Keterangan |
 | --- | --- |
 | Nama produk | AntriKampus |
 | Jenis dokumen | Product Requirements Document (PRD) |
 | Versi | 1.0 |
-| Status | Draft --- acuan awal implementasi |
+| Status | Draft — acuan awal implementasi |
 | Tanggal | 15 Desember 2026 |
 | Platform | Aplikasi desktop berbasis client--server |
 | Bahasa pemrograman | Python 3 |
