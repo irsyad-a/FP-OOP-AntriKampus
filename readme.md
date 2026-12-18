@@ -146,8 +146,6 @@ The LAN deployment procedure is provided for installation and distributed testin
 
 ## 6. User guide
 
-The current GUI uses Indonesian labels. The following instructions give both the original labels and their English meanings.
-
 ### 6.1 Student Dashboard — Mahasiswa
 
 **Take a ticket**
