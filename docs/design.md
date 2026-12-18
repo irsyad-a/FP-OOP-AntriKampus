@@ -1,1006 +1,1395 @@
 # AntriKampus — System Design Document
+# AntriKampus — System Design Document
 
-| Informasi | Keterangan |
+| Information | Details |
 | --- | --- |
-| Nama produk | AntriKampus |
-| Nama dokumen | System Design Document |
-| Versi | 1.0 |
-| Status | Draft — acuan desain implementasi |
-| Tanggal | 15 Desember 2026 |
-| Acuan utama | `PRD.md` v1.0 dan `protocol.md` v1.0 |
-| Teknologi | Python 3, Tkinter, TCP Socket, JSON, Threading, SQLite |
-
-> **Tujuan dokumen:** Menjelaskan rancangan teknis AntriKampus sebelum implementasi dimulai. Dokumen ini menjadi penghubung antara kebutuhan pada PRD dan aturan komunikasi pada `protocol.md` dengan komponen, kelas, struktur data, serta alur kerja aplikasi.
+| Product name | AntriKampus |
+| Document type | System Design Document (SDD) |
+| Version | 1.1 |
+| Status | Revised design baseline — pending team review and system validation |
+| Original date | 15 December 2026 |
+| Revision date | 18 December 2026 |
 
 ---
 
-## 1. Pendahuluan
+## 1. Introduction
 
-### 1.1 Latar Belakang
+### 1.1 Background
 
-AntriKampus dirancang untuk membantu mahasiswa mengambil nomor antrean dan memeriksa status pelayanan, sekaligus membantu petugas mengelola antrean. Agar data antrean tetap konsisten, seluruh proses pengelolaan dilakukan oleh satu server yang menjadi pusat data dan aturan bisnis.
+AntriKampus is a desktop-based digital queue management application for campus administrative services. Students obtain tickets and monitor their queue status, service staff manage ticket progression, and a dedicated public Queue Display presents queue information without student names.
 
-Aplikasi menggunakan pendekatan **client--server**. Mahasiswa dan petugas berinteraksi melalui antarmuka desktop. Client mengirimkan request dalam format JSON melalui TCP Socket. Server memvalidasi request, menjalankan aturan antrean, mengakses database SQLite, lalu mengirimkan response kembali kepada client.
+The system uses a client–server design in which the server is the authoritative source of queue data, ticket numbering, status transitions, and waiting-time calculations. Desktop clients send JSON messages over TCP sockets. The server applies the queue rules and interacts with a local SQLite database.
 
-### 1.2 Tujuan Desain
+### 1.2 Design Objectives
 
-Desain ini bertujuan untuk:
+The design aims to:
 
-1. Membagi aplikasi menjadi komponen dengan tanggung jawab yang jelas.
-2. Menerapkan prinsip OOP dengan kelas yang mudah dipahami dan diuji.
-3. Memisahkan antarmuka, komunikasi jaringan, aturan bisnis, dan penyimpanan data.
-4. Menjaga konsistensi antara desain aplikasi dan `protocol.md`.
-5. Membuat implementasi tetap sederhana dan realistis untuk dikerjakan oleh mahasiswa pemula.
+1. Separate presentation, network communication, business logic, domain data, and database access.
+2. Apply object-oriented programming through clearly defined classes, interfaces, responsibilities, inheritance, and object relationships.
+3. Support three GUI views without introducing unnecessary server commands or authorization roles.
+4. Maintain a single authoritative queue shared by multiple clients.
+5. Preserve data integrity through synchronization, database transactions, and validation.
+6. Define interfaces that can be implemented and tested independently.
+7. Keep the MVP simple enough for an academic demonstration and consistent with PRD v1.1.
 
-### 1.3 Batasan Desain
+### 1.3 Design Scope
 
-Desain mengikuti ruang lingkup MVP pada `PRD.md`:
+The design follows the MVP defined in the PRD:
 
-- Satu jenis layanan dan satu loket.
-- Dua peran pengguna: Mahasiswa dan Petugas.
-- Status tiket: `WAITING`, `SERVING`, dan `DONE`.
-- Komunikasi TCP Socket menggunakan JSON.
-- Satu koneksi untuk satu request dan satu response.
-- Database SQLite berada di sisi server.
-- Pembaruan informasi dilakukan melalui tombol Refresh.
-- Belum ada login akun mahasiswa, notifikasi otomatis, atau integrasi sistem kampus.
-
-Dokumen ini berfokus pada arsitektur dan desain komponen. **Struktur folder dan pembagian tugas anggota tidak ditetapkan di sini**, agar dapat disusun terpisah oleh tim.
+- One service category, one service counter, and one server process.
+- Student Dashboard, Staff Dashboard, and Public Queue Display.
+- Two protocol access roles: `STUDENT` (public) and `STAFF` (PIN-protected). The display is a public view, not a third protocol role.
+- Three ticket states: `WAITING`, `SERVING`, and `DONE`.
+- TCP communication with UTF-8 JSON and newline message framing.
+- One connection per request–response exchange.
+- SQLite persistence on the server.
+- Manual queue refresh; staff views request an additional refresh following successful call and completion actions.
+- No individual student accounts, automatic queue reset, automatic promotion of the next ticket, periodic polling of server data, public internet deployment, or TLS.
 
 ---
 
-## 2. Prinsip Perancangan Sistem
+## 2. System Design Principles
 
-| Prinsip | Penerapan |
+| Principle | Application in AntriKampus |
 | --- | --- |
-| Separation of Concerns | GUI, komunikasi, aturan bisnis, dan database dipisahkan. |
-| Single Source of Truth | Server menjadi satu-satunya sumber data antrean. |
-| Encapsulation | Data dan perilaku tiket dikelola melalui kelas `Ticket`. |
-| Abstraction | `QueueManager` menggunakan abstraksi `QueueRepository`, bukan menjalankan SQL secara langsung. |
-| Simplicity | Hanya menggunakan komponen yang dibutuhkan MVP. |
-| Consistency | Client dan server mengikuti format pada `protocol.md`. |
-| Data Integrity | Perubahan status dan pembuatan tiket harus menjaga konsistensi database. |
+| Separation of Concerns | GUI, network communication, business rules, ticket model, and persistence are implemented in different modules. |
+| Single Source of Truth | The server owns ticket creation, queue order, state, and estimated waiting time. |
+| Encapsulation | Classes group state and related behavior; server and repository helper methods use a leading underscore convention for internal operations. Python attributes are generally public in the present implementation. |
+| Abstraction | `QueueRepository` defines the persistence interface used by `QueueManager`, separating business logic from SQL. |
+| Inheritance | `SQLiteQueueRepository` inherits the abstract repository contract; `QueueGUI` and the three views inherit Tkinter widget classes. |
+| Polymorphism | A compatible repository implementation can be supplied to `QueueManager`; view classes share the Tkinter frame interface and can be registered with the application shell. |
+| Simplicity | The application uses one counter, one ticket entity, and six commands rather than additional unneeded services. |
+| Interface Consistency | Request and response fields follow the communication contract in `protocol.md`. |
+| Integrity and Reliability | Business-rule checks, an application-level lock, database transactions, and constraints protect queue consistency in the intended single-server architecture. |
 
-### 2.1 Alur Umum Sistem
+### 2.1 Overall System Flow
 
-```text
-+-------------------+                 +-------------------+
-|  Student Client   |                 |    Staff Client   |
-|                   |                 |                   |
-|    Tkinter GUI    |                 |    Tkinter GUI    |
-+---------+---------+                 +---------+---------+
-          |                                     |
-          +----------------+--------------------+
-                           |
-                     QueueClient
-                           |
-                    TCP Socket + JSON
-                           |
-                  +--------v--------+
-                  |   QueueServer   |
-                  |                 |
-                  | Request Handler |
-                  | PIN Validation  |
-                  +--------+--------+
-                           |
-                     QueueManager
-                           |
-                    QueueRepository
-                           |
-                SQLiteQueueRepository
-                           |
-                    +------v------+
-                    |   SQLite    |
-                    |   Database  |
-                    +-------------+
+```mermaid
+flowchart TB
+    subgraph CLIENT["Desktop client process (one of multiple possible instances)"]
+        GUI["QueueGUI — Tkinter application shell"]
+        STUDENT["StudentView"]
+        STAFF["StaffView"]
+        DISPLAY["DisplayView"]
+        C["QueueClient"]
+        GUI --> STUDENT
+        GUI --> STAFF
+        GUI --> DISPLAY
+        STUDENT --> C
+        STAFF --> C
+        DISPLAY --> C
+    end
+
+    C <-->|"TCP / newline-delimited UTF-8 JSON"| S
+
+    subgraph SERVER["Single server process"]
+        S["QueueServer"]
+        M["QueueManager"]
+        R["QueueRepository — abstract contract"]
+        SQ["SQLiteQueueRepository"]
+        T["Ticket model"]
+        S --> M
+        M --> R
+        R -.->|"implemented by"| SQ
+        M -.-> T
+        SQ -.-> T
+        SQ --> DB[("SQLite: antrikampus.db")]
+    end
 ```
 
-**Penjelasan:**
-
-1. `Student Client` digunakan mahasiswa untuk mengambil tiket dan memeriksa antrean.
-2. `Staff Client` digunakan petugas untuk melihat antrean, memanggil tiket, dan menyelesaikan pelayanan.
-3. `QueueClient` mengirim request JSON melalui TCP Socket dan menerima response dari server.
-4. `QueueServer` menerima koneksi, membaca request, memvalidasi format pesan dan PIN petugas, kemudian meneruskan perintah.
-5. `QueueManager` menjalankan aturan bisnis antrean.
-6. `QueueRepository` menjadi abstraksi untuk operasi penyimpanan.
-7. `SQLiteQueueRepository` menjalankan operasi database SQLite.
-
-**Aturan penting:** GUI tidak boleh mengakses `QueueManager`, `QueueRepository`, atau file SQLite secara langsung. Semua permintaan dari GUI harus melewati `QueueClient` dan `QueueServer`.
-
 ---
 
-## 3. Desain Arsitektur
+## 3. Architecture Design
 
-### 3.1 Lapisan Aplikasi
-
-AntriKampus dibagi menjadi empat lapisan utama.
+### 3.1 Application Layers
 
 #### A. Presentation Layer
 
-**Komponen:** `QueueGUI`
+**Modules:** `gui/app.py`, `gui/student_view.py`, `gui/staff_view.py`, `gui/display_view.py`, and `gui/styles.py`.
 
-Tanggung jawab:
+- `QueueGUI` owns the main Tkinter window, registered page classes, navigation, and shared connection indicator.
+- `StudentView` collects student input, requests ticket creation and lookup, displays ticket results, and refreshes public queue information.
+- `StaffView` collects a masked PIN, retrieves authorized queue information, tracks the currently displayed active ticket, and requests calling or completing a ticket.
+- `DisplayView` presents the current ticket, waiting count, and public waiting list using the same public server command as the Student Dashboard.
+- `Theme` and `setup_styles(root)` set shared UI styling and widget appearance.
 
-- Menampilkan Student Dashboard atau Staff Dashboard.
-- Mengambil input dari pengguna.
-- Memanggil metode pada `QueueClient`.
-- Menampilkan response dan pesan kesalahan.
-- Memperbarui tampilan melalui tombol Refresh.
-
-Lapisan ini tidak boleh berisi query SQL atau aturan pemilihan antrean.
 
 #### B. Communication Layer
 
-**Komponen:** `QueueClient` dan `QueueServer`
+**Modules:** `network/client.py`, `network/server.py`, `network/protocol.py`.
 
-Tanggung jawab `QueueClient`:
+`QueueClient` validates and encodes client requests, opens a TCP connection, sends the request, reads one framed response, validates the response envelope, and closes the connection. Its transport implementation is independent of Tkinter.
 
-- Membuat koneksi TCP.
-- Mengubah request menjadi JSON.
-- Mengirim request dengan delimiter newline.
-- Membaca response sampai newline ditemukan.
-- Menutup koneksi.
-- Menangani timeout dan kesalahan socket.
+`QueueServer` listens for incoming connections, creates a handler thread for each accepted connection, reads and decodes a framed request, validates the command and required fields, checks the staff PIN when appropriate, delegates business operations, and serializes the response.
 
-Tanggung jawab `QueueServer`:
+`protocol.py` provides the backend's shared constants, `QueueError`, newline-delimited message encoding, JSON decoding, and error-response construction. In the supplied implementation, `QueueClient` has its own encoding, decoding, and size-limit logic; interoperability depends on consistent message contracts rather than a shared codec implementation.
 
-- Membuka server socket.
-- Menerima koneksi client.
-- Menangani setiap koneksi pada thread terpisah.
-- Membaca dan memvalidasi request JSON.
-- Memeriksa PIN untuk operasi petugas.
-- Memanggil metode `QueueManager` yang sesuai.
-- Mengirim response JSON.
+#### C. Business Logic and Domain Model Layer
 
-#### C. Business Logic Layer
+**Modules:** `logic/queue_manager.py`, `model/ticket.py`.
 
-**Komponen:** `QueueManager` dan `Ticket`
+`QueueManager` implements ticket creation, lookup, queue snapshots, FIFO selection, queue position and waiting-time calculations, single-active-ticket rules, and service completion. It depends on an injected repository and owns the lock protecting critical operations.
 
-Tanggung jawab `QueueManager`:
-
-- Membuat tiket baru.
-- Mengambil informasi antrean.
-- Memeriksa status dan posisi tiket.
-- Memilih tiket `WAITING` paling awal.
-- Memastikan hanya ada satu tiket `SERVING`.
-- Menyelesaikan tiket aktif.
-- Menjaga agar operasi perubahan data tidak saling bertabrakan.
-
-Tanggung jawab `Ticket`:
-
-- Merepresentasikan satu data antrean.
-- Menyimpan nomor tiket, nama mahasiswa, status, dan waktu terkait.
-- Menyediakan representasi data yang dapat dikirim melalui response.
+`Ticket` represents a record with a ticket number, student name, status, internal ID, and timestamps. It does not access the network or database by itself.
 
 #### D. Data Access Layer
 
-**Komponen:** `QueueRepository` dan `SQLiteQueueRepository`
+**Modules:** `data/repository.py`, `data/sqlite_repository.py`.
 
-Tanggung jawab `QueueRepository`:
+`QueueRepository` is an abstract base class defining the database operations required by the business logic. It is the generic interface between the queue manager and data storage.
 
-- Mendefinisikan operasi penyimpanan yang dibutuhkan oleh `QueueManager`.
+`SQLiteQueueRepository` implements the abstract methods using SQL, converts rows into `Ticket` objects, initializes the database schema, and controls connection and transaction lifetimes.
 
-Tanggung jawab `SQLiteQueueRepository`:
+### 3.2 Project Directory Structure
 
-- Membuat atau menginisialisasi tabel.
-- Menyimpan tiket.
-- Mencari tiket berdasarkan nomor.
-- Mengambil tiket yang sedang dilayani.
-- Mengambil daftar tiket yang menunggu.
-- Memperbarui status tiket.
+The following structure reflects the project directory supplied by the team. Generated cache directories and local runtime database files are omitted from the source tree.
+
+```text
+antrikampus/
+├── .gitignore
+├── run_server.py
+├── run_client.py
+├── data/
+│   ├── __init__.py
+│   ├── repository.py
+│   └── sqlite_repository.py
+├── docs/
+│   ├── PRD.md
+│   ├── design.md
+│   ├── protocol.md
+│   └── test_plan.md
+├── gui/
+│   ├── app.py
+│   ├── student_view.py
+│   ├── staff_view.py
+│   ├── display_view.py
+│   └── styles.py
+├── logic/
+│   ├── __init__.py
+│   └── queue_manager.py
+├── model/
+│   ├── __init__.py
+│   └── ticket.py
+├── network/
+│   ├── __init__.py
+│   ├── client.py
+│   ├── protocol.py
+│   └── server.py
+└── tests/
+    ├── __init__.py
+    ├── helpers.py
+    ├── server_case.py
+    ├── stub_server.py
+    ├── test_client.py
+    ├── test_concurrency.py
+    ├── test_manager.py
+    ├── test_protocol.py
+    └── test_repository.py
+```
+
+At runtime, `run_server.py` uses the relative path `antrikampus.db` for SQLite. When launched from the project root, this places the database in that root directory. The existing database is reused if it is present. It is not a required Python source file, and the client does not open it.
+
+### 3.3 Startup and Runtime Configuration
+
+| Component | Configuration | Current design |
+| --- | --- | --- |
+| Server entry point | `run_server.py` | Creates a repository, queue manager, and server, then starts the listener. |
+| Server bind address | `0.0.0.0` | Default to accept connections on available IPv4 interfaces. |
+| Server port | `5050` | Default from the backend protocol constants. |
+| Staff authorization | `ANTRIKAMPUS_STAFF_PIN` | Read from the server environment; the server entry point exits if the value is missing or empty. |
+| Database | `antrikampus.db` | Relative path supplied to `SQLiteQueueRepository`. |
+| Server socket timeout | 5 seconds | Per accepted client socket, configurable through the QueueServer constructor. |
+| Client entry point | `run_client.py` | Parses arguments, creates QueueClient and QueueGUI, and starts the Tkinter event loop. |
+| Client host | `--host`, default `127.0.0.1` | Use the server's private LAN IP when on another device. |
+| Client port | `--port`, default `5050` | Must be within 1–65535. |
+| Client timeout | `--timeout`, default 5 seconds | Must be positive; used for socket connection and communication. |
+| Preview mode | `--preview` | Creates the GUI with no socket client. This mode is for visual inspection and is not an end-to-end demonstration. |
+
+
+### 3.4 Component and Interface Boundaries
+
+| Consumer | Provider | Interface | Expected Contract |
+| --- | --- | --- | --- |
+| StudentView, StaffView, DisplayView | QueueClient | `send_request(request)` | Accepts a Python dictionary and returns a response dictionary, or raises a client/protocol exception. |
+| QueueClient | QueueServer | TCP / JSON | One request object and one response object, UTF-8, terminated by newline; commands and response fields are defined in the protocol. |
+| QueueServer | QueueManager | Public manager methods | Validated business-operation inputs; returns Ticket objects, queue snapshots, or position information; raises QueueError for recognized business failures. |
+| QueueManager | QueueRepository | Abstract persistence methods | Receives Ticket objects or lookup values; returns records in the specified order; persists successful changes. |
+| SQLiteQueueRepository | SQLite | SQL / transaction | Schema constraints, parameterized values, and managed connections. |
+| QueueGUI | Registered view classes | Constructor `(parent, app)` and ttk.Frame interface | Creates and displays the selected page; view accesses shared application state and client through `app`. |
+
 
 ---
 
-## 4. Desain Aktor dan Use Case
+## 4. Actors and Use Case Design
 
-### 4.1 Aktor
+### 4.1 Actors
 
-| Aktor | Deskripsi | Hak Akses |
+| Actor | Description | Access |
 | --- | --- | --- |
-| Mahasiswa | Pengguna yang membutuhkan layanan administrasi. | Mengambil nomor antrean, melihat informasi publik, dan memeriksa status tiket. |
-| Petugas | Pengguna yang mengelola proses pelayanan. | Melihat informasi antrean lengkap, memanggil antrean, dan menyelesaikan pelayanan setelah PIN tervalidasi. |
+| Student | Requests campus administrative service. | Obtain a ticket, view public queue information, and check a ticket. |
+| Service Staff | Manages service at the counter. | View staff queue information, call the next ticket, and complete service using a valid PIN. |
+| Public Queue Display Viewer | Monitors the queue through the dedicated display. | Read-only public queue information. No additional server role or PIN is required. |
 
 ### 4.2 Use Case Diagram
 
-Diagram berikut menggambarkan hubungan aktor dengan fungsi utama sistem. Bentuk diagram menggunakan Mermaid flowchart dengan notasi use case agar dapat ditampilkan pada Markdown viewer yang mendukung Mermaid.
+The following Mermaid flowchart uses a use-case-style representation to show actor interactions with the system.
 
 ```mermaid
 flowchart LR
-    M[Mahasiswa]
-    P[Petugas]
+    ST["Student"]
+    SF["Service Staff"]
+    PV["Public Queue Display Viewer"]
 
-    subgraph AK["Sistem AntriKampus"]
+    subgraph AK["AntriKampus"]
         direction TB
-        UC1((Mengambil Nomor Antrean))
-        UC2((Melihat Antrean Publik))
-        UC3((Memeriksa Status Tiket))
-        UC4((Melihat Antrean Petugas))
-        UC5((Memanggil Antrean Berikutnya))
-        UC6((Menyelesaikan Pelayanan))
-        UC7((Memvalidasi PIN Petugas))
+        U1(("UC-01 Obtain Queue Ticket"))
+        U2(("UC-02 View Public Queue"))
+        U3(("UC-03 Check Ticket"))
+        U4(("UC-04 View Staff Queue"))
+        U5(("UC-05 Call Next Ticket"))
+        U6(("UC-06 Complete Service"))
+        U7(("UC-07 Validate Staff PIN"))
     end
 
-    M --- UC1
-    M --- UC2
-    M --- UC3
-
-    P --- UC4
-    P --- UC5
-    P --- UC6
-
-    UC4 -. include .-> UC7
-    UC5 -. include .-> UC7
-    UC6 -. include .-> UC7
+    ST --- U1
+    ST --- U2
+    ST --- U3
+    PV --- U2
+    SF --- U4
+    SF --- U5
+    SF --- U6
+    U4 -.->|"includes"| U7
+    U5 -.->|"includes"| U7
+    U6 -.->|"includes"| U7
 ```
 
-### 4.3 Deskripsi Use Case
+### 4.3 Use Case Descriptions
 
-| ID | Use Case | Aktor | Prasyarat | Hasil |
+| ID | Use case | Actor | Preconditions | Successful result |
 | --- | --- | --- | --- | --- |
-| UC-01 | Mengambil Nomor Antrean | Mahasiswa | Server dapat dihubungi dan nama telah diisi. | Tiket baru berstatus `WAITING` tersimpan di database. |
-| UC-02 | Melihat Antrean Publik | Mahasiswa | Server dapat dihubungi. | Nomor yang dilayani dan daftar nomor menunggu ditampilkan tanpa nama mahasiswa. |
-| UC-03 | Memeriksa Status Tiket | Mahasiswa | Mahasiswa memiliki nomor tiket. | Status, posisi, dan estimasi waktu tunggu ditampilkan. |
-| UC-04 | Melihat Antrean Petugas | Petugas | PIN valid. | Daftar antrean lengkap beserta nama mahasiswa ditampilkan. |
-| UC-05 | Memanggil Antrean Berikutnya | Petugas | PIN valid dan tidak ada tiket lain berstatus `SERVING`. | Tiket `WAITING` paling awal berubah menjadi `SERVING`. |
-| UC-06 | Menyelesaikan Pelayanan | Petugas | PIN valid dan terdapat tiket berstatus `SERVING`. | Tiket aktif berubah menjadi `DONE`. |
+| UC-01 | Obtain Queue Ticket | Student | A valid name and an available server. | A new unique ticket is stored as WAITING and its number is displayed. |
+| UC-02 | View Public Queue | Student / Public Queue Display Viewer | Server is available. | Current ticket, waiting count, and FIFO waiting list are returned without student names. |
+| UC-03 | Check Ticket | Student | A valid existing ticket number. | Ticket status, position, and estimated wait are returned. |
+| UC-04 | View Staff Queue | Service Staff | Server is available and PIN is valid. | Current and waiting ticket data, including student names, are returned. |
+| UC-05 | Call Next Ticket | Service Staff | Valid PIN, no SERVING ticket, at least one WAITING ticket. | The earliest WAITING ticket changes to SERVING and call time is recorded. |
+| UC-06 | Complete Service | Service Staff | Valid PIN and a ticket in SERVING state. | That ticket changes to DONE and completion time is recorded. |
+| UC-07 | Validate Staff PIN | Service Staff (included interaction) | A protected request is submitted. | Server authorizes the request if the PIN matches its configured value; otherwise it rejects it. |
 
-### 4.4 Aturan Akses
+### 4.4 Access Rules
 
-- Mahasiswa tidak memerlukan akun atau PIN.
-- Petugas harus memasukkan PIN untuk setiap command yang membutuhkan hak akses petugas.
-- PIN divalidasi di server, bukan hanya di GUI.
-- Nama mahasiswa tidak dikirim dalam response publik.
-- Jika PIN tidak valid, server mengirim error `NOT_AUTHORIZED`.
+- Public queue retrieval uses `GET_QUEUE` with `role: "STUDENT"`.
+- `GET_TICKET` and `TAKE_TICKET` are also public operations.
+- `GET_QUEUE` with `role: "STAFF"`, `CALL_NEXT`, and `COMPLETE_TICKET` are protected requests.
+- Protected requests are authorized individually; opening the Staff Dashboard does not create an authenticated session.
+- The server uses public and staff response projections to control exposure of student names.
+- Invalid, missing, or non-string PIN values are rejected with `NOT_AUTHORIZED`.
+- The client must not grant staff privileges merely because the user selects the Staff Dashboard.
 
 ---
 
-## 5. Desain Class
+## 5. Class Design
 
-### 5.1 Daftar Kelas
+### 5.1 Class Inventory
 
-| Kelas | Tanggung Jawab Utama |
-| --- | --- |
-| `QueueGUI` | Menampilkan antarmuka dan meneruskan tindakan pengguna ke client. |
-| `QueueClient` | Mengelola komunikasi TCP dan pertukaran JSON. |
-| `QueueServer` | Menerima koneksi, memproses request, memvalidasi PIN, dan mengirim response. |
-| `QueueManager` | Menjalankan aturan bisnis antrean. |
-| `Ticket` | Merepresentasikan satu tiket antrean. |
-| `QueueRepository` | Mendefinisikan abstraksi operasi database. |
-| `SQLiteQueueRepository` | Mengimplementasikan operasi database menggunakan SQLite. |
+| Class | Module | Responsibility |
+| --- | --- | --- |
+| QueueGUI | gui/app.py | Main window, view registration, navigation, connection status, and shared client reference. |
+| StudentView | gui/student_view.py | Student ticket creation, ticket lookup, public queue retrieval, and presentation. |
+| StaffView | gui/staff_view.py | PIN input, staff queue retrieval, active-ticket actions, and feedback. |
+| DisplayView | gui/display_view.py | Read-only public queue summary and waiting list. |
+| Theme | gui/styles.py | Shared color and font constants for GUI styling. |
+| QueueClient | network/client.py | Encode requests, connect, receive framed responses, and report client errors. |
+| QueueServer | network/server.py | Listen, read and validate requests, check PIN, delegate business operations, and send responses. |
+| QueueManager | logic/queue_manager.py | Ticket state, business rules, FIFO, position, waiting estimates, and locking. |
+| Ticket | model/ticket.py | One ticket record. |
+| QueueRepository | data/repository.py | Abstract persistence contract. |
+| SQLiteQueueRepository | data/sqlite_repository.py | Concrete SQLite implementation of the repository. |
+| QueueError | network/protocol.py | Structured server-side request or business error with a code and message. |
+| QueueClientError | network/client.py | Base exception for client communication/protocol errors. |
+| ClientConnectionError | network/client.py | Connection establishment, socket, or timeout failure. |
+| ClientProtocolError | network/client.py | Invalid request encoding or invalid/incomplete response. |
 
-### 5.2 Class Diagram
+### 5.2 Class Diagrams
+
+The full design is split into a frontend and backend class diagram to make relationships and method signatures readable. Only important attributes and methods are shown. Public attributes in the actual Python code use the plus notation; leading-underscore helpers use a minus notation for readability, not enforced Python access restrictions.
+
+#### A. Frontend and Client
 
 ```mermaid
 classDiagram
+    direction TB
+    class Tk
+    class Frame
+
     class QueueGUI {
-        -mode: UserRole
-        -client: QueueClient
+        +client
+        +mode : str
+        +current_page
+        +views : dict
+        +nav_buttons : dict
+        +last_ticket_number : str
+        +connection_text
+        +register_view(page, view_class)
+        +show_page(page)
         +show_student_dashboard()
         +show_staff_dashboard()
+        +show_display()
+        +set_connection_status(connected)
+    }
+
+    class StudentView {
+        +app
+        +name_var
+        +ticket_var
+        +status_var
+        +take_ticket()
+        +check_ticket()
         +refresh_queue()
-        +display_ticket()
-        +display_error()
+        +show_new_ticket(response)
+        +show_ticket_status(response)
+        +show_queue(response)
+        +send_request(request, on_success)
+        +set_busy(busy)
+    }
+
+    class StaffView {
+        +app
+        +pin_var
+        +active_ticket
+        +busy : bool
+        +get_pin()
+        +refresh_queue()
+        +call_next()
+        +complete_ticket()
+        +show_queue(response)
+        +show_called_ticket(response)
+        +show_completed_ticket(response)
+        +clear_queue()
+        +send_request(request, on_success)
+        +destroy()
+    }
+
+    class DisplayView {
+        +app
+        +busy : bool
+        +results
+        +poll_job
+        +refresh_queue()
+        +show_queue(response)
+        +send_request(request)
+        +check_result()
+        +set_busy(busy)
+        +destroy()
     }
 
     class QueueClient {
-        -host: str
-        -port: int
-        -timeout: float
+        +host : str
+        +port : int
+        +timeout : float
+        +MAX_REQUEST_BYTES : int
+        +MAX_RESPONSE_BYTES : int
+        +encode_request(request)
+        +receive_response(connection)
         +send_request(request)
-        +receive_response()
-        +close_connection()
     }
 
+    class Theme {
+        +PRIMARY
+        +SECONDARY
+        +BACKGROUND
+        +SURFACE
+        +FONT_TITLE
+        +FONT_TICKET
+    }
+
+    Tk <|-- QueueGUI
+    Frame <|-- StudentView
+    Frame <|-- StaffView
+    Frame <|-- DisplayView
+    QueueGUI --> QueueClient : client
+    QueueGUI ..> StudentView : registers and creates
+    QueueGUI ..> StaffView : registers and creates
+    QueueGUI ..> DisplayView : registers and creates
+    StudentView --> QueueGUI : app
+    StaffView --> QueueGUI : app
+    DisplayView --> QueueGUI : app
+    StudentView ..> QueueClient : uses app.client
+    StaffView ..> QueueClient : uses app.client
+    DisplayView ..> QueueClient : uses app.client
+    QueueGUI ..> Theme : styles
+    StudentView ..> Theme : styles
+    StaffView ..> Theme : styles
+    DisplayView ..> Theme : styles
+```
+
+`Tk` denotes `tkinter.Tk` and `Frame` denotes `tkinter.ttk.Frame`. The application owns the currently displayed page widget and destroys the old content when the user navigates to another page. The registry stores view classes, not permanently mounted instances of all three dashboards.
+
+#### B. Backend and Persistence
+
+```mermaid
+classDiagram
+    direction TB
+
     class QueueServer {
-        -host: str
-        -port: int
-        -running: bool
-        -staff_pin: str
-        +start_server()
+        +manager
+        +staff_pin : str
+        +host : str
+        +port : int
+        +client_timeout : float
+        +running : bool
+        +start_server(ready)
         +accept_connection()
-        +handle_client()
+        +handle_client(conn, address)
+        +process(request)
         +is_valid_staff_pin(pin)
         +stop_server()
+        -_read_line(conn)
+        -_check_pin(request)
     }
 
     class QueueManager {
-        -repository: QueueRepository
-        -lock: Lock
-        -average_service_minutes: int
+        +repository
+        +lock
+        +average_service_minutes : int
         +create_ticket(name)
-        +get_queue(role)
+        +get_queue()
         +get_ticket(ticket_number)
         +get_position(ticket_number)
         +call_next()
         +complete_ticket(ticket_number)
     }
 
-    class Ticket {
-        -id: int
-        -ticket_number: str
-        -customer_name: str
-        -status: str
-        -created_at: datetime
-        -called_at: datetime
-        -completed_at: datetime
-        +get_status()
-        +to_dict()
-    }
-
     class QueueRepository {
-        <<interface>>
+        <<abstract>>
         +save_ticket(ticket)
         +find_ticket(ticket_number)
         +get_all_tickets()
         +get_next_waiting()
         +get_serving()
-        +update_status(ticket_number, status)
+        +update_status(ticket_number, status, timestamp)
     }
 
     class SQLiteQueueRepository {
-        -db_path: str
+        +db_path
         +initialize()
         +save_ticket(ticket)
         +find_ticket(ticket_number)
         +get_all_tickets()
         +get_next_waiting()
         +get_serving()
-        +update_status(ticket_number, status)
+        +update_status(ticket_number, status, timestamp)
+        -_connect()
+        -_select(clause, params)
     }
 
-    QueueGUI --> QueueClient : uses
-    QueueClient --> QueueServer : TCP / JSON
+    class Ticket {
+        +id
+        +ticket_number
+        +customer_name : str
+        +status : str
+        +created_at : str
+        +called_at
+        +completed_at
+        +get_status()
+        +to_dict()
+    }
+
+    class QueueClient {
+        +send_request(request)
+    }
+
+    class QueueError {
+        +code
+        +message
+    }
+
+    QueueClient ..> QueueServer : TCP JSON contract
     QueueServer --> QueueManager : delegates
-    QueueManager --> QueueRepository : uses
-    QueueRepository <|.. SQLiteQueueRepository : implements
-    QueueManager ..> Ticket : creates and updates
+    QueueManager --> QueueRepository : depends on
+    QueueRepository <|-- SQLiteQueueRepository
+    QueueManager ..> Ticket : creates and reads
+    SQLiteQueueRepository ..> Ticket : materializes
+    QueueManager ..> QueueError : raises
+    QueueServer ..> QueueError : raises and handles
 ```
 
-### 5.3 Penjelasan Kelas
+The client/server arrow represents a network dependency, not a direct Python object reference or in-process method call.
 
-#### A. `Ticket`
+#### C. Exception Hierarchy
 
-Kelas `Ticket` merepresentasikan satu antrean mahasiswa.
+```mermaid
+classDiagram
+    class Exception
+    class QueueError {
+        +code
+        +message
+    }
+    class QueueClientError
+    class ClientConnectionError
+    class ClientProtocolError
+    Exception <|-- QueueError
+    Exception <|-- QueueClientError
+    QueueClientError <|-- ClientConnectionError
+    QueueClientError <|-- ClientProtocolError
+```
 
-**Atribut:**
+A server-side QueueError is serialized as a structured JSON error response. It is not transmitted as a Python exception object. A received response with `ok: false` is a response dictionary; connection and protocol failures may instead raise client exceptions.
 
-| Atribut | Tipe | Keterangan |
+### 5.3 Component Class Interfaces
+
+#### A. Ticket
+
+Constructor:
+
+```python
+Ticket(customer_name, created_at, status="WAITING", id=None,
+       ticket_number=None, called_at=None, completed_at=None)
+```
+
+| Attribute | Actual representation | Meaning |
 | --- | --- | --- |
-| `id` | Integer | Primary key dari database. |
-| `ticket_number` | String | Nomor antrean, misalnya `Q0001`. |
-| `customer_name` | String | Nama mahasiswa. |
-| `status` | String | `WAITING`, `SERVING`, atau `DONE`. |
-| `created_at` | Datetime | Waktu tiket dibuat. |
-| `called_at` | Datetime / None | Waktu tiket dipanggil. |
-| `completed_at` | Datetime / None | Waktu pelayanan selesai. |
+| id | int or None | Database ID, assigned on successful insertion. |
+| ticket_number | str or None | Server-generated public number, assigned after insertion. |
+| customer_name | str | Student name. |
+| status | str | WAITING, SERVING, or DONE. |
+| created_at | str | Server-generated ISO 8601 timestamp. |
+| called_at | str or None | ISO 8601 timestamp of service start. |
+| completed_at | str or None | ISO 8601 timestamp of service completion. |
 
-**Metode:**
+`get_status()` returns the status. `to_dict()` returns a shallow copy of the object's attribute dictionary. Public network responses are not created by indiscriminately exposing this full dictionary; the server applies field projections to remove private or internal fields.
 
-- `get_status()` mengembalikan status tiket.
-- `to_dict()` mengubah objek tiket menjadi dictionary agar mudah digunakan dalam proses response JSON.
+#### B. QueueRepository (Abstract Interface)
 
-Kelas ini tidak bertanggung jawab untuk membuat koneksi database atau mengirim data melalui socket.
-
-#### B. `QueueRepository`
-
-Kelas ini merupakan abstraksi penyimpanan data. Dalam Python, abstraksi dapat dibuat menggunakan `ABC` dan `@abstractmethod` dari modul `abc`.
-
-Metode yang didefinisikan:
-
-- `save_ticket(ticket)`
-- `find_ticket(ticket_number)`
-- `get_all_tickets()`
-- `get_next_waiting()`
-- `get_serving()`
-- `update_status(ticket_number, status)`
-
-`QueueRepository` tidak perlu mengetahui detail SQL atau lokasi file database.
-
-#### C. `SQLiteQueueRepository`
-
-Kelas ini mengimplementasikan `QueueRepository` menggunakan SQLite.
-
-Tanggung jawabnya:
-
-- Menginisialisasi tabel.
-- Menjalankan query SQL.
-- Mengubah hasil query menjadi objek atau dictionary yang dapat digunakan oleh `QueueManager`.
-- Menyimpan perubahan status tiket.
-- Mengelola transaksi database.
-
-#### D. `QueueManager`
-
-Kelas ini merupakan pusat aturan bisnis antrean.
-
-| Metode | Fungsi |
+| Method | Contract |
 | --- | --- |
-| `create_ticket(name)` | Membuat dan menyimpan tiket baru. |
-| `get_queue(role)` | Mengambil informasi antrean sesuai peran pengguna. |
-| `get_ticket(ticket_number)` | Mengambil data satu tiket. |
-| `get_position(ticket_number)` | Menghitung posisi tiket yang menunggu. |
-| `call_next()` | Memanggil tiket `WAITING` paling awal jika tidak ada tiket aktif. |
-| `complete_ticket(ticket_number)` | Mengubah tiket aktif menjadi `DONE`. |
+| `save_ticket(ticket)` | Persists a new Ticket, assigns its database ID and unique ticket number, and returns the Ticket. |
+| `find_ticket(ticket_number)` | Returns the matching Ticket or None. |
+| `get_all_tickets()` | Returns all stored Ticket objects in FIFO order. |
+| `get_next_waiting()` | Returns the first WAITING Ticket in FIFO order or None. |
+| `get_serving()` | Returns the SERVING Ticket or None in the intended single-active-ticket model. |
+| `update_status(ticket_number, status, timestamp)` | Updates a ticket's status and associated call/completion timestamp; returns its newly read record. |
 
-`QueueManager` menggunakan `QueueRepository` untuk mengakses data. Dengan demikian, aturan antrean tidak bercampur dengan query SQL.
+The interface derives from Python's `ABC` and uses `@abstractmethod`. An implementation that provides these operations can be injected into the queue manager for testing or alternative persistence.
 
-#### E. `QueueServer`
+#### C. SQLiteQueueRepository
 
-Kelas ini mengelola komunikasi dari sisi server.
+Constructor: `SQLiteQueueRepository(db_path)`.
 
-Tanggung jawab:
+- `initialize()` creates the table if it does not exist.
+- `_connect()` is a context-managed connection factory with commit/rollback and cleanup.
+- `_select(clause, params=())` retrieves rows and converts them to Ticket objects.
+- The repository implements all six abstract operations listed above.
+- FIFO queries order by `created_at, id`.
+- `update_status()` selects the corresponding timestamp column for a SERVING or DONE transition. The caller (QueueManager) is responsible for validating allowed business transitions.
 
-- Membuka socket server.
-- Menerima koneksi client.
-- Menangani request pada thread terpisah.
-- Membaca JSON dan memeriksa command.
-- Memvalidasi PIN petugas untuk command yang membutuhkan otorisasi.
-- Memanggil metode `QueueManager`.
-- Mengubah hasil pemrosesan menjadi response JSON.
-- Menangani kesalahan dan menutup koneksi.
+This class does not authorize users or decide which business operations are permitted.
 
-#### F. `QueueClient`
+#### D. QueueManager
 
-Kelas ini digunakan GUI untuk berkomunikasi dengan server.
+Constructor: `QueueManager(repository, average_service_minutes=5)`.
 
-Tanggung jawab:
+| Method | Result and behavior |
+| --- | --- |
+| `create_ticket(name)` | Trims and validates name length, creates a Ticket in WAITING state, and delegates persistence. |
+| `get_queue()` | Returns a pair: (current serving Ticket or None, list of waiting Tickets). No role argument is accepted. |
+| `get_ticket(ticket_number)` | Validates ticket-number format, retrieves the record, or raises a recognized QueueError. |
+| `get_position(ticket_number)` | Returns (Ticket, position, estimated wait). Position/estimate may be None for a DONE ticket. |
+| `call_next()` | Rejects calls if a ticket is already active or no ticket is waiting; otherwise selects and updates the earliest WAITING record. |
+| `complete_ticket(ticket_number)` | Checks the given record and changes a valid SERVING ticket to DONE. |
 
-- Membuat koneksi ke host dan port server.
-- Mengirim request JSON dengan newline.
-- Membaca response sampai newline ditemukan.
-- Mengembalikan response kepada GUI.
-- Menangani timeout, koneksi gagal, dan kesalahan socket.
-- Menutup koneksi setelah satu request-response.
+The surrounding server handles access roles and response serialization. The manager does not return role-specific JSON.
 
-GUI tidak perlu mengetahui detail `socket.sendall()` atau proses pembacaan byte.
+#### E. QueueServer
 
-#### G. `QueueGUI`
+Constructor: `QueueServer(manager, staff_pin, host="0.0.0.0", port=DEFAULT_PORT, client_timeout=5.0)`.
 
-Kelas ini mengelola tampilan mahasiswa dan petugas.
+| Method | Responsibility |
+| --- | --- |
+| `start_server(ready=None)` | Binds and listens on a TCP socket; sets the actual port; runs the acceptance loop. The optional event supports test setup. |
+| `accept_connection()` | Accepts a connection and starts a daemon handler thread. |
+| `handle_client(conn, address)` | Processes one request/response, handles errors, logs disconnection, and closes the accepted socket. |
+| `process(request)` | Validates and dispatches one decoded command, delegates business work, and formats response fields. |
+| `is_valid_staff_pin(pin)` | Checks type and compares the supplied PIN with the configured PIN using constant-time comparison. |
+| `_check_pin(request)` | Raises NOT_AUTHORIZED if the PIN is missing or invalid. |
+| `_read_line(conn)` | Accumulates bytes for a request until the newline delimiter, disconnect, or request-size limit. |
+| `stop_server()` | Changes the running flag so the listening loop ends. |
 
-Tanggung jawab:
+Module-level helpers `require_text(request, field)`, `public_view(ticket)`, and `staff_view(ticket)` validate string fields and construct the appropriate response projections.
 
-- Menampilkan dashboard sesuai mode pengguna.
-- Mengambil input nama, nomor tiket, dan PIN.
-- Memanggil `QueueClient.send_request()`.
-- Menampilkan nomor antrean, status, posisi, dan daftar antrean.
-- Menampilkan pesan berhasil atau gagal.
+#### F. QueueClient
 
-GUI tidak boleh membuat nomor antrean atau mengubah status tiket secara langsung.
+Constructor: `QueueClient(host="127.0.0.1", port=5050, timeout=5.0)`.
 
-### 5.4 Relasi dan Alasan Pemisahan Kelas
+| Method | Responsibility |
+| --- | --- |
+| `encode_request(request)` | Accepts a dictionary with a string cmd, serializes UTF-8 JSON, checks the request byte limit, and appends a newline. |
+| `receive_response(connection)` | Reads response chunks until newline, enforces a 1 MiB response limit, decodes UTF-8 JSON, and requires a dictionary containing a boolean ok field. |
+| `send_request(request)` | Encodes request, opens a connection in a context manager, sends request, receives response, and returns the dictionary. |
 
-1. `QueueGUI` menggunakan `QueueClient` agar tampilan tidak menangani jaringan secara langsung.
-2. `QueueClient` berkomunikasi dengan `QueueServer` melalui TCP dan JSON.
-3. `QueueServer` meneruskan operasi ke `QueueManager` agar pemrosesan bisnis tidak bercampur dengan socket.
-4. `QueueManager` menggunakan `QueueRepository` agar tidak bergantung pada implementasi database tertentu.
-5. `SQLiteQueueRepository` mengimplementasikan `QueueRepository` untuk menyimpan data di SQLite.
-6. `QueueManager` membuat dan memperbarui objek `Ticket` sesuai aturan antrean.
+The socket is closed by its context manager, so no separate `close_connection()` method exists. Timeouts and socket errors are mapped to ClientConnectionError. Invalid request encoding, incomplete responses, invalid JSON, and invalid response envelopes may produce ClientProtocolError. Command-specific success fields are interpreted by the corresponding view.
+
+#### G. QueueGUI
+
+Constructor: `QueueGUI(client=None)`, subclass of `tk.Tk`.
+
+- Creates the header, navigation sidebar, content frame, and connection-status footer.
+- Registers the three view classes and initially displays the Student Dashboard.
+- `show_page(page)` replaces the current content with a new view instance.
+- `show_student_dashboard()`, `show_staff_dashboard()`, and `show_display()` select their page keys.
+- Stores the current page, a string mode (`"staff"` for staff, otherwise `"student"`), a shared client reference, and `last_ticket_number`.
+- `set_connection_status(connected)` updates the footer according to the latest communication result.
+- The last ticket number is shared in memory while the application remains open; it is not persisted by the client.
+
+#### H. StudentView
+
+Constructor: `StudentView(parent, app)`, subclass of `ttk.Frame`.
+
+- `take_ticket()` validates the name and sends TAKE_TICKET.
+- `show_new_ticket(response)` stores the returned ticket number in the application and updates the relevant widgets.
+- `check_ticket()` trims and normalizes input to uppercase, checks ticket number format, and sends GET_TICKET.
+- `show_ticket_status(response)` displays status, position, and estimated wait; None is presented as a dash.
+- `refresh_queue()` sends public GET_QUEUE; `show_queue(response)` displays a queue snapshot.
+- `send_request(request, on_success)` runs communication in a worker thread and polls a thread-safe result queue on the main Tkinter thread.
+- `set_busy(busy)` disables action and navigation buttons during the operation.
+
+#### I. StaffView
+
+Constructor: `StaffView(parent, app)`, subclass of `ttk.Frame`.
+
+- `get_pin()` rejects empty PIN input; authorization remains server-side.
+- `refresh_queue()` sends protected GET_QUEUE; `show_queue(response)` updates the active ticket, waiting count, and table contents.
+- `call_next()` sends CALL_NEXT; `show_called_ticket(response)` clears the prior queue display, shows success feedback, and requests a refresh.
+- `complete_ticket()` requires a displayed active ticket and user confirmation before sending COMPLETE_TICKET.
+- `show_completed_ticket(response)` clears the previous display, shows completion feedback, and requests a refresh.
+- `clear_queue(*args)` clears the active ticket and private data; an input trace invokes it when the PIN changes.
+- `send_request(request, on_success)` performs communication in a worker and handles the result on the Tkinter thread.
+- `set_busy(busy)` disables controls including navigation and PIN entry during processing.
+- `destroy()` removes the PIN trace before destroying the frame.
+
+The StaffView's `active_ticket` is a local snapshot, not an authoritative lock. The server must revalidate the operation against its current state. See Section 16.2 for a layout issue identified in the supplied implementation.
+
+#### J. DisplayView
+
+Constructor: `DisplayView(parent, app)`, subclass of `ttk.Frame`.
+
+- `refresh_queue()` constructs GET_QUEUE with role STUDENT.
+- `show_queue(response)` displays current ticket number, waiting count, and waiting ticket numbers; it also checks the count and list consistency and the types of displayed numbers.
+- `send_request(request)` starts a communication worker, places the result in an instance queue, and schedules `check_result()`.
+- `check_result()` polls the queue and updates the GUI on the main event thread.
+- `set_busy(busy)` disables Refresh and navigation while the request is pending.
+- `destroy()` cancels a scheduled result-poll callback, if one exists, before destroying the frame.
+
+The intended failure path is to clear or mark unavailable queue data and show a clear message. In the supplied source, error branches call `clear_display(...)`, which is not defined in DisplayView. This is an implementation gap, not an implemented interface method; see Section 16.2.
+
+#### K. Theme and Protocol Helpers
+
+`Theme` is a class of shared GUI constants. The module function `setup_styles(root)` configures ttk styles using those constants.
+
+`protocol.py` defines `DEFAULT_PORT = 5050`, `MAX_REQUEST_BYTES = 4096`, `encode(message)`, `decode(raw)`, `error_response(code, message)`, and QueueError. It supports the server's framing and structured error contract.
+
+### 5.4 Relationships and OOP Rationale
+
+1. **Inheritance:** `QueueGUI` inherits Tk, the view classes inherit ttk.Frame, SQLiteQueueRepository inherits QueueRepository, and the client exception variants inherit QueueClientError.
+2. **Abstraction:** QueueRepository specifies the required persistence operations independently of SQLite.
+3. **Dependency injection and polymorphism:** QueueManager receives a repository through its constructor. QueueServer receives a manager, and QueueGUI receives a client. Their consumers can be exercised with compatible substitutes without rewriting their primary business logic.
+4. **Association:** A manager holds its repository, a server holds its manager, and a view holds its application reference.
+5. **Widget ownership:** QueueGUI manages its displayed frame through the Tkinter widget lifecycle; the registered view classes are instantiated as they are selected.
+6. **Dependency over a protocol:** QueueClient and QueueServer interact through TCP/JSON, not through direct references.
+7. **Encapsulation and responsibility:** Ticket groups record data, QueueManager enforces business rules, the repository owns SQL, and the server controls network-facing access and serialization.
+
+The implementation demonstrates these OOP concepts without requiring artificial inheritance hierarchies or an additional design pattern for each class.
 
 ---
 
-## 6. Desain Data
+## 6. Data Design
 
-### 6.1 Entitas Utama
+### 6.1 Primary Entity
 
-Versi pertama hanya membutuhkan satu entitas utama, yaitu `Ticket`.
+The MVP contains one persistent entity, `Ticket`. Student names are stored as ticket data, not as separate registered user accounts. The staff PIN is a server configuration value, not a database account record.
 
-### 6.2 Struktur Tabel `tickets`
+### 6.2 Table Structure
 
-| Kolom | Tipe SQLite | Constraint | Keterangan |
+| Column | SQLite type | Constraint | Description |
 | --- | --- | --- | --- |
-| `id` | INTEGER | Primary Key, AUTOINCREMENT | ID internal tiket. |
-| `ticket_number` | TEXT | NOT NULL, UNIQUE | Nomor antrean. |
-| `customer_name` | TEXT | NOT NULL | Nama mahasiswa. |
-| `status` | TEXT | NOT NULL | Status tiket. |
-| `created_at` | TEXT | NOT NULL | Waktu pembuatan tiket dalam ISO 8601. |
-| `called_at` | TEXT | NULL | Waktu tiket dipanggil. |
-| `completed_at` | TEXT | NULL | Waktu tiket selesai. |
+| id | INTEGER | PRIMARY KEY AUTOINCREMENT | Internal record identity. |
+| ticket_number | TEXT | NOT NULL, UNIQUE | Public ticket number. |
+| customer_name | TEXT | NOT NULL | Name entered when obtaining the ticket. |
+| status | TEXT | NOT NULL, CHECK | WAITING, SERVING, or DONE. |
+| created_at | TEXT | NOT NULL | ISO 8601 creation timestamp. |
+| called_at | TEXT | Nullable | ISO 8601 call timestamp. |
+| completed_at | TEXT | Nullable | ISO 8601 completion timestamp. |
 
-### 6.3 Contoh SQL Pembuatan Tabel
+### 6.3 Actual SQL Schema
 
 ```sql
 CREATE TABLE IF NOT EXISTS tickets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ticket_number TEXT NOT NULL UNIQUE,
     customer_name TEXT NOT NULL,
-    status TEXT NOT NULL
-        CHECK (status IN ('WAITING', 'SERVING', 'DONE')),
+    status TEXT NOT NULL CHECK (status IN ('WAITING', 'SERVING', 'DONE')),
     created_at TEXT NOT NULL,
     called_at TEXT,
     completed_at TEXT
 );
 ```
 
-**Catatan:**
+The database enforces unique ticket numbers and valid status values. It does not independently enforce the complete state-transition graph or the single-SERVING rule; those rules are enforced by QueueManager under a shared application-level lock in the intended one-server architecture.
 
-- `ticket_number` harus unik.
-- `status` hanya boleh berisi tiga nilai yang disepakati.
-- `called_at` dan `completed_at` boleh bernilai `NULL` sebelum waktunya tercatat.
-- Data tiket tidak dihapus pada alur normal MVP.
-- Nomor antrean harus tetap unik setelah server dimulai ulang.
+### 6.4 Ticket Number Generation and Example Records
 
-### 6.4 Contoh Data
+The implementation inserts a new record with a temporary ticket number `PENDING`, retrieves the generated SQLite row ID, and updates the number to `Q` followed by a minimum of four zero-padded decimal digits. The insert and update are performed within the same database transaction. The returned Ticket object's ID and ticket number are filled after the transaction.
 
-| id | ticket_number | customer_name | status | created_at |
-| --- | --- | --- | --- | --- |
-| 1 | Q0001 | Andi | DONE | 2026-12-15T09:00:00+07:00 |
-| 2 | Q0002 | Budi | SERVING | 2026-12-15T09:02:00+07:00 |
-| 3 | Q0003 | Citra | WAITING | 2026-12-15T09:04:00+07:00 |
+Example records (illustrative, not actual test output):
 
-Contoh tersebut hanya ilustrasi data, bukan hasil pengujian.
+| id | ticket_number | customer_name | status | created_at | called_at | completed_at |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 1 | Q0001 | Andi | DONE | 2026-12-18T09:00:00+07:00 | 2026-12-18T09:02:00+07:00 | 2026-12-18T09:07:00+07:00 |
+| 2 | Q0002 | Budi | SERVING | 2026-12-18T09:01:00+07:00 | 2026-12-18T09:08:00+07:00 | NULL |
+| 3 | Q0003 | Citra | WAITING | 2026-12-18T09:03:00+07:00 | NULL | NULL |
 
-### 6.5 Aturan Waktu
+The application does not delete completed records or reset ticket numbers during normal queue operations.
 
-- Waktu disimpan dalam format ISO 8601.
-- Gunakan format yang konsisten untuk `created_at`, `called_at`, dan `completed_at`.
-- Contoh: `2026-12-15T09:00:00+07:00`.
-- Server menjadi pihak yang menentukan waktu, bukan client.
+### 6.5 Time and FIFO Rules
 
-### 6.6 Pengelolaan Database pada Multi-thread
+- Timestamps are generated by `now()` on the server using a timezone-aware local datetime converted to an ISO 8601 string with seconds precision.
+- The same representation is used for creation, call, and completion times.
+- The client does not provide the authoritative timestamps.
+- Waiting records are retrieved with SQL ordering by `created_at, id`. The database ID breaks ties when two creation timestamps are equal.
+- For the intended single server operating in a stable local timezone, this ordering reflects recorded arrival order. Changing server clock/timezone settings or coordinating independent servers is outside the design assumptions.
 
-Karena server dapat menangani beberapa client secara bersamaan:
+### 6.6 Database Connections, Transactions, and Persistence
 
-- Jangan menggunakan satu koneksi SQLite yang dibagikan sembarangan ke seluruh thread.
-- Gunakan koneksi database yang dikelola dengan aman untuk setiap operasi atau thread.
-- Tutup cursor dan koneksi setelah operasi selesai.
-- Gunakan transaksi untuk operasi yang mengubah data.
-- Gunakan `QueueManager` untuk mengoordinasikan operasi antrean yang kritis.
-
----
-
-## 7. Desain Alur Aktivitas
-
-### 7.1 Activity Diagram --- Mengambil Nomor Antrean
-
-**Aktor:** Mahasiswa.
-
-```mermaid
-flowchart TD
-    A([Mulai]) --> B[Mahasiswa memasukkan nama]
-    B --> C[Menekan tombol Take Queue]
-    C --> D{Nama valid?}
-
-    D -- Tidak --> E[Tampilkan pesan validasi]
-    E --> B
-
-    D -- Ya --> F[QueueClient membuat request TAKE_TICKET]
-    F --> G[QueueServer menerima dan memvalidasi request]
-    G --> H{Request valid?}
-
-    H -- Tidak --> I[Kirim response error]
-    I --> J[Tampilkan pesan kesalahan]
-    J --> Z([Selesai])
-
-    H -- Ya --> K[QueueManager membuat tiket]
-    K --> L[SQLiteQueueRepository menyimpan tiket]
-    L --> M{Penyimpanan berhasil?}
-
-    M -- Tidak --> N[Kirim response SERVER_ERROR]
-    N --> J
-
-    M -- Ya --> O[Server mengirim nomor dan status tiket]
-    O --> P[GUI menampilkan nomor antrean]
-    P --> Z
-```
-
-**Penjelasan:**
-
-1. Mahasiswa mengisi nama melalui GUI.
-2. GUI melakukan validasi awal agar input kosong tidak dikirim.
-3. `QueueClient` mengirim `TAKE_TICKET`.
-4. Server memvalidasi request kembali.
-5. `QueueManager` membuat tiket dan meminta repository menyimpannya.
-6. Jika penyimpanan berhasil, server mengirim nomor tiket dan status `WAITING`.
-7. GUI menampilkan hasil kepada mahasiswa.
-
-### 7.2 Activity Diagram --- Memanggil Antrean Berikutnya
-
-**Aktor:** Petugas.
-
-```mermaid
-flowchart TD
-    A([Mulai]) --> B[Petugas memasukkan PIN]
-    B --> C[Menekan tombol Call Next]
-    C --> D[Client mengirim request CALL_NEXT]
-    D --> E[Server memvalidasi PIN]
-    E --> F{PIN valid?}
-
-    F -- Tidak --> G[Kirim NOT_AUTHORIZED]
-    G --> H[Tampilkan pesan kesalahan]
-    H --> Z([Selesai])
-
-    F -- Ya --> I[QueueManager memeriksa tiket SERVING]
-    I --> J{Ada tiket SERVING?}
-
-    J -- Ya --> K[Kirim ALREADY_SERVING]
-    K --> H
-
-    J -- Tidak --> L[Ambil tiket WAITING paling awal]
-    L --> M{Tiket tersedia?}
-
-    M -- Tidak --> N[Kirim QUEUE_EMPTY]
-    N --> H
-
-    M -- Ya --> O[Ubah status menjadi SERVING dalam transaksi]
-    O --> P[Catat called_at]
-    P --> Q[Kirim response berhasil]
-    Q --> R[Staff GUI memperbarui dashboard]
-    R --> Z
-```
-
-**Penjelasan:**
-
-- Validasi PIN dilakukan oleh server.
-- `QueueManager` memeriksa apakah sudah ada tiket yang sedang dilayani.
-- Jika belum ada, sistem memilih tiket `WAITING` paling awal.
-- Perubahan status dan pencatatan waktu dilakukan sebagai satu operasi yang konsisten.
-- Dashboard petugas diperbarui setelah response berhasil diterima.
-
-### 7.3 Activity Diagram --- Menyelesaikan Pelayanan
-
-**Aktor:** Petugas.
-
-```mermaid
-flowchart TD
-    A([Mulai]) --> B[Petugas melihat tiket aktif]
-    B --> C[Menekan tombol Complete]
-    C --> D[Client mengirim COMPLETE_TICKET]
-    D --> E[Server memvalidasi PIN]
-    E --> F{PIN valid?}
-
-    F -- Tidak --> G[Kirim NOT_AUTHORIZED]
-    G --> H[Tampilkan pesan kesalahan]
-    H --> Z([Selesai])
-
-    F -- Ya --> I[Server memeriksa nomor tiket]
-    I --> J{Tiket ditemukan dan berstatus SERVING?}
-
-    J -- Tidak --> K[Kirim NOT_FOUND atau INVALID_STATUS]
-    K --> H
-
-    J -- Ya --> L[QueueManager mengubah status menjadi DONE]
-    L --> M[Catat completed_at]
-    M --> N[Simpan perubahan ke SQLite]
-    N --> O[Kirim response berhasil]
-    O --> P[Staff GUI memperbarui dashboard]
-    P --> Z
-```
-
-**Penjelasan:**
-
-- Petugas hanya dapat menyelesaikan tiket yang sedang berstatus `SERVING`.
-- Server memvalidasi PIN dan kondisi tiket.
-- Jika valid, status diubah menjadi `DONE` dan waktu selesai dicatat.
-- Jika terjadi kesalahan, status tiket tidak boleh berubah.
+- `_connect()` opens a new SQLite connection with a five-second SQLite timeout for each repository operation and configures row objects.
+- The managed connection commits successful write operations and rolls back failed transactions before being closed.
+- Parameterized values are used in the repository's insert, lookup, and update statements.
+- A status update and its matching timestamp are written in the same SQL update.
+- After committing a status update, the repository reads the updated record in a separate lookup.
+- QueueManager protects its business-level check-and-update sequences with its lock. This is not equivalent to placing all queries in a single SQLite transaction.
+- Opening the same database path on normal server restart preserves existing records and the SQLite autoincrement sequence.
+- A disconnect or error after a transaction commits cannot be assumed to undo an already persisted operation.
 
 ---
 
-## 8. Desain Siklus Status Tiket
+## 7. Activity and Communication Flow Design
+
+The diagrams below describe the existing operation paths and expected outcomes. GUI/network failure handling is additionally described in Sections 11 and 12.
+
+### 7.1 Obtain a Queue Ticket
+
+**Actor:** Student.
+
+```mermaid
+flowchart TD
+    A([Start]) --> B["Enter student name and select Take Ticket"]
+    B --> C{"Valid trimmed name?"}
+    C -- No --> D["Show validation warning"]
+    D --> Z([End])
+    C -- Yes --> E["Send TAKE_TICKET request"]
+    E --> F{"Server request valid?"}
+    F -- No --> G["Return structured validation error"]
+    G --> H["Display failure feedback"]
+    H --> Z
+    F -- Yes --> I["Manager acquires queue lock"]
+    I --> J["Create WAITING ticket; repository inserts and assigns number"]
+    J --> K{"Storage succeeds?"}
+    K -- No --> L["Handle database error; return SERVER_ERROR if possible"]
+    L --> H
+    K -- Yes --> M["Commit and return ticket number, status, creation time"]
+    M --> N{"Success response received?"}
+    N -- Yes --> O["Display and remember ticket number"]
+    O --> Z
+    N -- No --> P["Outcome unknown; verify queue before retry"]
+    P --> Z
+```
+
+### 7.2 Call the Next Ticket
+
+**Actor:** Service Staff.
+
+```mermaid
+flowchart TD
+    A([Start]) --> B["Enter PIN and select Call Next"]
+    B --> C["Send CALL_NEXT"]
+    C --> D{"PIN valid?"}
+    D -- No --> E["NOT_AUTHORIZED"]
+    E --> X["Show failure feedback"]
+    X --> Z([End])
+    D -- Yes --> F["Manager acquires queue lock"]
+    F --> G{"SERVING ticket exists?"}
+    G -- Yes --> H["ALREADY_SERVING"]
+    H --> X
+    G -- No --> I{"WAITING ticket exists?"}
+    I -- No --> J["QUEUE_EMPTY"]
+    J --> X
+    I -- Yes --> K["Select earliest WAITING ticket in FIFO order"]
+    K --> L["Update status to SERVING and called_at"]
+    L --> M{"Commit succeeds?"}
+    M -- No --> N["SERVER_ERROR if response possible"]
+    N --> X
+    M -- Yes --> O["Return successful response"]
+    O --> P["Show success feedback; request updated staff queue"]
+    P --> Z
+```
+
+The lock covers the check for an existing active ticket, selection, and status update. It is released on method exit, including exception paths.
+
+### 7.3 Complete the Current Service
+
+**Actor:** Service Staff.
+
+```mermaid
+flowchart TD
+    A([Start]) --> B{"Local active ticket available?"}
+    B -- No --> C["Ask user to refresh queue"]
+    C --> Z([End])
+    B -- Yes --> D{"Staff confirms completion?"}
+    D -- No --> Z
+    D -- Yes --> E["Send COMPLETE_TICKET with PIN and ticket number"]
+    E --> F{"PIN valid?"}
+    F -- No --> G["NOT_AUTHORIZED"]
+    G --> X["Show failure feedback"]
+    X --> Z
+    F -- Yes --> H["Manager acquires queue lock"]
+    H --> I{"Number has valid format?"}
+    I -- No --> J["VALIDATION_ERROR"]
+    J --> X
+    I -- Yes --> K{"Ticket exists?"}
+    K -- No --> L["NOT_FOUND"]
+    L --> X
+    K -- Yes --> M{"Ticket status is SERVING?"}
+    M -- No --> N{"Any SERVING ticket exists?"}
+    N -- No --> O["NO_ACTIVE_TICKET"]
+    N -- Yes --> P["INVALID_STATUS"]
+    O --> X
+    P --> X
+    M -- Yes --> Q["Update status to DONE and completed_at"]
+    Q --> R{"Commit succeeds?"}
+    R -- No --> S["SERVER_ERROR if response possible"]
+    S --> X
+    R -- Yes --> T["Return success"]
+    T --> U["Show feedback; refresh staff queue"]
+    U --> Z
+```
+
+Required field/type checks occur before the manager's number-format and record checks. A missing or non-string ticket_number produces INVALID_REQUEST after PIN authorization. The completion action does not automatically call another ticket.
+
+### 7.4 Retrieve Queue Information
+
+```mermaid
+sequenceDiagram
+    participant V as Selected View
+    participant C as QueueClient
+    participant S as QueueServer
+    participant M as QueueManager
+    participant R as QueueRepository
+
+    V->>C: send_request(GET_QUEUE)
+    C->>S: JSON request with role + newline
+    alt role is STAFF
+        S->>S: Check staff PIN
+    else role is STUDENT
+        S->>S: Select public projection
+    end
+    alt Request and authorization are valid
+        S->>M: get_queue()
+        M->>R: get_all_tickets()
+        R-->>M: FIFO ticket records
+        M-->>S: Current ticket, waiting records
+        S->>S: Select public or staff response fields
+        S-->>C: Queue snapshot + newline
+        C-->>V: Parsed response dictionary
+        V->>V: Present current ticket, count, list
+    else Request is rejected
+        S-->>C: Structured error response + newline
+        C-->>V: Error response
+        V->>V: Display error feedback
+    end
+```
+
+StudentView and DisplayView both use the public branch. StaffView includes a PIN and uses the protected branch. On a successful public response, no student name is required or displayed. The GUI does not hold an ongoing connection after the response.
+
+### 7.5 Check Ticket Status
+
+```mermaid
+flowchart TD
+    A([Start]) --> B["Enter ticket number; trim and convert to uppercase"]
+    B --> C{"Valid ticket number format?"}
+    C -- No --> D["Show input warning"]
+    D --> Z([End])
+    C -- Yes --> E["Send GET_TICKET"]
+    E --> F["Server validates request and calls get_position"]
+    F --> G{"Ticket found?"}
+    G -- No --> H["Return error"]
+    H --> Z
+    G -- Yes --> I{"Ticket status"}
+    I -- WAITING --> J["Calculate queue position and estimated wait"]
+    I -- SERVING --> K["Position 0, estimate 0"]
+    I -- DONE --> L["Position and estimate are null"]
+    J --> M["Return public ticket fields and calculated values"]
+    K --> M
+    L --> M
+    M --> N["Display result; null becomes a dash"]
+    N --> Z
+```
+
+### 7.6 One-Request Communication Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant C as QueueClient
+    participant S as QueueServer
+
+    C->>S: Open TCP connection
+    C->>S: Send UTF-8 JSON + newline
+    S->>S: Read, decode, validate and dispatch
+    S-->>C: Send JSON response + newline
+    S->>S: Close accepted socket
+    C->>C: Validate response and close client socket
+```
+
+For an incomplete request, disconnection, or timeout, the normal exchange may end without a JSON response. In particular, a mutation request might have committed before its response was lost. Connection failure is therefore different from a confirmed business-rule rejection.
+
+---
+
+## 8. Ticket State Design
 
 ### 8.1 State Diagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> WAITING : Tiket berhasil dibuat
-    WAITING --> SERVING : Petugas memanggil tiket
-    SERVING --> DONE : Petugas menyelesaikan pelayanan
+    [*] --> WAITING : TAKE_TICKET succeeds
+    WAITING --> SERVING : CALL_NEXT succeeds
+    SERVING --> DONE : COMPLETE_TICKET succeeds
     DONE --> [*]
 ```
 
-### 8.2 Aturan Transisi
+The final-state symbol denotes the end of the ticket lifecycle. It does not mean the database record is deleted.
 
-| Status Awal | Aksi | Status Akhir | Diizinkan |
+### 8.2 Transition Rules
+
+| Current state | Event | Next state | Condition |
 | --- | --- | --- | --- |
-| Belum ada | `TAKE_TICKET` berhasil | `WAITING` | Ya |
-| `WAITING` | `CALL_NEXT` berhasil | `SERVING` | Ya |
-| `SERVING` | `COMPLETE_TICKET` berhasil | `DONE` | Ya |
-| `WAITING` | Langsung menjadi `DONE` | `DONE` | Tidak |
-| `DONE` | Dipanggil kembali | `SERVING` | Tidak |
-| `SERVING` | Dipanggil kembali | `SERVING` | Tidak |
+| No record | TAKE_TICKET | WAITING | Valid name and successful persistence. |
+| WAITING | CALL_NEXT | SERVING | Valid staff PIN, no active ticket, and selected record is earliest WAITING ticket. |
+| SERVING | COMPLETE_TICKET | DONE | Valid staff PIN and requested ticket is the active record. |
+| WAITING | COMPLETE_TICKET | Unchanged | Rejected. |
+| SERVING | CALL_NEXT | Unchanged | Rejected with ALREADY_SERVING. |
+| DONE | CALL_NEXT or COMPLETE_TICKET | Unchanged | DONE is not selected by CALL_NEXT and cannot be completed again. |
 
-Status tiket tidak boleh diubah langsung oleh GUI. Semua transisi harus melewati `QueueManager` di server.
-
----
-
-## 9. Desain Perhitungan Posisi dan Estimasi Waktu
-
-### 9.1 Posisi Antrean
-
-Posisi dihitung hanya untuk tiket yang berstatus `WAITING`.
-
-- Tiket `WAITING` paling awal memiliki posisi 1.
-- Tiket `WAITING` berikutnya memiliki posisi 2, dan seterusnya.
-- Tiket `SERVING` memiliki posisi 0.
-- Tiket `DONE` memiliki posisi `null`.
-
-### 9.2 Estimasi Waktu Tunggu
-
-Nilai awal rata-rata waktu pelayanan adalah 5 menit per tiket.
-
-$$
-\text{Estimasi} = (\text{Position} - 1 + \text{Serving Count}) \times 5
-$$
-
-Keterangan:
-
-- `Position` adalah posisi tiket di antara antrean `WAITING`.
-- `Serving Count` bernilai 1 jika ada tiket `SERVING`, atau 0 jika tidak ada.
-
-Contoh:
-
-- Posisi tiket: 3.
-- Ada satu tiket yang sedang dilayani.
-- Estimasi: $((3 - 1 + 1) \times 5 = 15)$ menit.
-
-Estimasi ini merupakan pendekatan sederhana. Sistem tidak menjamin bahwa pelayanan akan selesai tepat sesuai perkiraan.
+All authorized transitions are validated through the queue manager. No GUI action directly edits the ticket state in SQLite.
 
 ---
 
-## 10. Desain Antarmuka
+## 9. Queue Position and Waiting-Time Design
 
-### 10.1 Student Dashboard
+### 9.1 Position Calculation
 
-Student Dashboard berfokus pada pengambilan nomor antrean dan pemantauan status.
+`QueueManager.get_position(ticket_number)` retrieves the requested ticket under the manager lock, determines its state, and calculates the result from the current queue snapshot:
 
-**Komponen tampilan:**
+| State | Position returned | Estimated minutes returned |
+| --- | --- | --- |
+| WAITING | One-based index among WAITING tickets in FIFO order | Calculated |
+| SERVING | 0 | 0 |
+| DONE | None (JSON null) | None (JSON null) |
 
-| Komponen | Fungsi |
-| --- | --- |
-| Header | Menampilkan nama aplikasi dan status koneksi. |
-| Input Nama | Mengambil nama mahasiswa. |
-| Tombol Take Queue | Mengirim permintaan pembuatan tiket. |
-| Ticket Result | Menampilkan nomor antrean yang diperoleh. |
-| Input Nomor Tiket | Mengambil nomor untuk pemeriksaan status. |
-| Tombol Check Ticket | Memeriksa status dan posisi tiket. |
-| Current Ticket | Menampilkan nomor yang sedang dilayani. |
-| Waiting List | Menampilkan daftar nomor yang menunggu. |
-| Tombol Refresh | Meminta informasi antrean terbaru. |
+The index is not the database ID, and it does not include completed tickets.
 
-**Sketsa sederhana:**
+### 9.2 Estimated Waiting Time
+
+The default value of `average_service_minutes` is 5. For a WAITING ticket:
 
 ```text
-+--------------------------------------------------+
-|                  ANTRIKAMPUS                     |
-|             Student Dashboard                   |
-|                              Server: Connected  |
-+--------------------------------------------------+
-| AMBIL NOMOR ANTREAN                              |
-| Nama: [________________________________]        |
-|                              [ TAKE QUEUE ]      |
-|                                                  |
-| NOMOR ANTREAN ANDA                               |
-|                    Q0003                         |
-|                    WAITING                       |
-+--------------------------------------------------+
-| CEK STATUS ANTREAN                               |
-| Nomor: [ Q0003______________________ ] [ CHECK ] |
-| Status: WAITING                                  |
-| Posisi: 2                                        |
-| Estimasi: 10 menit                               |
-+--------------------------------------------------+
-| INFORMASI ANTREAN                                |
-| Sedang dilayani: Q0001                           |
-| Jumlah menunggu: 2                               |
-| Menunggu: Q0002, Q0003                           |
-|                              [ REFRESH ]         |
-+--------------------------------------------------+
+estimated_wait_minutes =
+    (position - 1 + serving_count) * average_service_minutes
 ```
 
-Sketsa hanya menunjukkan susunan informasi. Desain visual akhir dapat disesuaikan selama seluruh fungsi dan informasi tetap tersedia.
+`serving_count` is 1 if there is a SERVING ticket, otherwise 0. SERVING and DONE follow the special cases in Section 9.1.
 
-### 10.2 Staff Dashboard
+Example with one active ticket and two waiting tickets:
 
-Staff Dashboard berfokus pada pengelolaan antrean.
+| Ticket | Status | Position | Serving count | Estimated wait |
+| --- | --- | ---: | ---: | ---: |
+| Q0001 | SERVING | 0 | — | 0 min |
+| Q0002 | WAITING | 1 | 1 | 5 min |
+| Q0003 | WAITING | 2 | 1 | 10 min |
 
-**Komponen tampilan:**
+The calculation is an estimate based on a fixed service duration, not an observation of the remaining service time. The GUI displays the server's returned estimate, rather than recalculating queue position locally.
 
-| Komponen | Fungsi |
+---
+
+## 10. User Interface Design
+
+### 10.1 Application Shell
+
+The desktop interface uses a common application header, sidebar, main content region, and footer. The default window is 1000 × 650 pixels, with a minimum size of 820 × 520 pixels in the supplied code.
+
+The sidebar provides three pages: `Mahasiswa`, `Petugas`, and `Display Antrean`. The Student Dashboard is the default page. Navigation changes the current page by constructing a new view after destroying the previous content. This means view-local state such as staff PIN input is recreated on navigation; the shell's last student ticket number remains available in memory.
+
+### 10.2 Student Dashboard
+
+| Component | Implemented design |
 | --- | --- |
-| PIN Input | Mengambil PIN petugas. |
-| Current Ticket | Menampilkan nomor dan nama yang sedang dilayani. |
-| Waiting Queue Table | Menampilkan daftar tiket yang menunggu beserta nama mahasiswa. |
-| Tombol Call Next | Memanggil tiket berikutnya. |
-| Tombol Complete | Menyelesaikan tiket aktif. |
-| Tombol Refresh | Memperbarui data antrean. |
-| Connection Status | Menampilkan status koneksi server. |
+| Student name input | Collects the name for TAKE_TICKET. |
+| Ambil Nomor | Submits a ticket creation request. |
+| Ticket number result | Shows the returned number and status feedback. |
+| Ticket number input | Accepts a number for GET_TICKET; last assigned number is pre-filled while the application remains open. |
+| Cek Status | Retrieves status, position, and estimated wait. |
+| Queue information | Shows current ticket, waiting count, and waiting ticket numbers. |
+| Refresh | Sends GET_QUEUE with role STUDENT. |
+| Connection status | Shared application footer and operation error dialogs. |
 
-**Sketsa sederhana:**
+Conceptual wireframe (English annotations; application labels are in Indonesian):
 
 ```text
-+--------------------------------------------------+
-|                  ANTRIKAMPUS                     |
-|               Staff Dashboard                   |
-|                              Server: Connected  |
-+--------------------------------------------------+
-| PIN PETUGAS: [____________]                      |
-+--------------------------------------------------+
-| SEDANG DILAYANI                                  |
-| Nomor: Q0002                                     |
-| Nama : Budi                                      |
-|                                                  |
-| [ CALL NEXT ]                 [ COMPLETE ]        |
-+--------------------------------------------------+
-| DAFTAR ANTREAN MENUNGGU                          |
-|--------------------------------------------------|
-| No.   Nomor       Nama Mahasiswa                 |
-| 1     Q0003       Citra                          |
-| 2     Q0004       Dedi                           |
-| 3     Q0005       Eka                            |
-|--------------------------------------------------|
-| Jumlah menunggu: 3                               |
-|                                      [ REFRESH ] |
-+--------------------------------------------------+
++-------------------------------------------------------------------+
+| AntriKampus                                                       |
++----------------+--------------------------------------------------+
+| Menu           | Student Dashboard                                |
+| > Mahasiswa    | +---------------------+ +-----------------------+ |
+|   Petugas      | | Take Queue Ticket   | | Check Ticket          | |
+|   Display      | | Name [___________]  | | Number [Q0003____]    | |
+|                | | [Take Ticket]       | | [Check Status]        | |
+|                | | Ticket: Q0003       | | WAITING / 2 / 10 min  | |
+|                | +---------------------+ +-----------------------+ |
+|                | +----------------------------------------------+ |
+|                | | Queue Information          [Refresh]         | |
+|                | | Current: Q0001   Waiting: 2                  | |
+|                | | Q0002                                        | |
+|                | | Q0003                                        | |
+|                | +----------------------------------------------+ |
++----------------+--------------------------------------------------+
+| Last communication status                                        |
++-------------------------------------------------------------------+
 ```
 
-### 10.3 Pedoman Visual
+### 10.3 Staff Dashboard
 
-Gunakan pedoman warna dari PRD:
-
-| Elemen | Warna |
+| Component | Implemented/intended design |
 | --- | --- |
-| Primary | `#14213D` |
-| Secondary | `#3B82F6` |
-| Background | `#F8FAFC` |
-| Success | `#16A34A` |
-| Warning | `#F59E0B` |
-| Text | `#1E293B` |
+| PIN Petugas | Masked PIN input; the server validates it for each protected request. |
+| Refresh | Sends staff GET_QUEUE with the PIN. |
+| Sedang Dilayani | Shows the current ticket number and student name. |
+| Panggil Berikutnya | Sends CALL_NEXT. |
+| Selesaikan | Confirms then sends COMPLETE_TICKET for the displayed active number. |
+| Waiting table | Treeview with ticket number, student name, and status columns. |
+| Waiting count | Shows the waiting count returned by the server. |
+| Connection status | Shared footer and operation dialogs. |
 
-Prinsip UI:
-
-- Nomor antrean harus terlihat jelas.
-- Status selalu ditulis sebagai teks, tidak hanya dibedakan dengan warna.
-- Tombol utama harus mudah ditemukan.
-- Gunakan pesan konfirmasi atau hasil setelah operasi.
-- Hindari elemen yang tidak diperlukan pada MVP.
-
----
-
-## 11. Desain Penanganan Kesalahan
-
-### 11.1 Kategori Kesalahan
-
-| Kategori | Contoh | Penanganan |
-| --- | --- | --- |
-| Input | Nama kosong atau nomor tiket salah format. | Validasi sebelum request dan tampilkan pesan. |
-| Network | Server tidak aktif atau timeout. | Tangani exception socket dan beri informasi koneksi. |
-| Protocol | JSON tidak valid atau command tidak dikenal. | Server mengirim error protokol jika memungkinkan. |
-| Authorization | PIN petugas salah. | Server mengirim `NOT_AUTHORIZED`. |
-| Business Rule | Masih ada tiket `SERVING`. | Server mengirim `ALREADY_SERVING`. |
-| Data | Nomor tiket tidak ditemukan. | Server mengirim `NOT_FOUND`. |
-| Database | Query atau transaksi gagal. | Batalkan transaksi, catat detail di log server, dan kirim `SERVER_ERROR`. |
-
-### 11.2 Prinsip Penanganan Kesalahan
-
-1. Jangan menampilkan traceback kepada pengguna.
-2. Catat detail teknis pada log server untuk debugging.
-3. Jangan mengubah status tiket jika operasi gagal.
-4. Tutup socket dan resource database setelah selesai digunakan.
-5. Kegagalan satu client tidak boleh menghentikan server.
-6. Client harus membedakan response error dari kegagalan koneksi.
-
----
-
-## 12. Desain Concurrency
-
-Server menggunakan `threading` agar dapat menangani lebih dari satu client.
-
-### 12.1 Model Penanganan Client
+Conceptual wireframe:
 
 ```text
-QueueServer
-    |
-    +-- Client A --> Thread A --> Handle Request A
-    |
-    +-- Client B --> Thread B --> Handle Request B
-    |
-    +-- Client C --> Thread C --> Handle Request C
++-------------------------------------------------------------------+
+| AntriKampus                                                       |
++----------------+--------------------------------------------------+
+| Menu           | Staff Dashboard                                  |
+|   Mahasiswa    | PIN [**************]             [Refresh]       |
+| > Petugas      | +----------------------------------------------+ |
+|   Display      | | Current ticket: Q0001 - Andi                 | |
+|                | | [Call Next]    [Complete]                    | |
+|                | +----------------------------------------------+ |
+|                | Waiting Queue                                    |
+|                | Ticket Number | Student Name | Status           |
+|                | Q0002         | Budi         | WAITING          |
+|                | Q0003         | Citra        | WAITING          |
+|                | Waiting count: 2                                 |
++----------------+--------------------------------------------------+
+| Last communication status                                        |
++-------------------------------------------------------------------+
 ```
 
-### 12.2 Operasi yang Harus Dilindungi
+The table is intended to display the server result in the UI; visibility of the tree must be verified on the supplied implementation because of the layout issue in Section 16.2.
 
-Operasi berikut mengubah data dan harus disinkronkan:
+### 10.4 Public Queue Display
 
-- `create_ticket()`
-- `call_next()`
-- `complete_ticket()`
-
-Gunakan `threading.Lock` pada bagian kritis di `QueueManager` dan transaksi database untuk menjaga konsistensi.
-
-### 12.3 Contoh Risiko
-
-Dua petugas atau dua request yang masuk hampir bersamaan dapat mencoba memanggil antrean berikutnya.
-
-Tanpa sinkronisasi:
-
-1. Request pertama memeriksa bahwa belum ada tiket `SERVING`.
-2. Request kedua juga memeriksa kondisi yang sama.
-3. Keduanya mengambil tiket `WAITING`.
-4. Sistem berisiko memiliki lebih dari satu tiket `SERVING`.
-
-Dengan sinkronisasi, proses pemeriksaan dan perubahan status dilakukan secara berurutan. Request kedua akan memeriksa kondisi setelah request pertama selesai.
-
----
-
-## 13. Pemetaan Desain ke Protokol
-
-| Command | Kelas yang Terlibat | Metode / Proses Utama |
-| --- | --- | --- |
-| `PING` | `QueueClient`, `QueueServer` | Pemeriksaan koneksi dan pengiriman `PONG`. |
-| `TAKE_TICKET` | `QueueClient`, `QueueServer`, `QueueManager`, `Ticket`, `QueueRepository` | `create_ticket(name)`. |
-| `GET_QUEUE` | `QueueClient`, `QueueServer`, `QueueManager`, `QueueRepository` | `get_queue(role)`. |
-| `GET_TICKET` | `QueueClient`, `QueueServer`, `QueueManager`, `QueueRepository` | `get_ticket(ticket_number)` dan `get_position(ticket_number)`. |
-| `CALL_NEXT` | `QueueClient`, `QueueServer`, `QueueManager`, `QueueRepository` | `call_next()`. |
-| `COMPLETE_TICKET` | `QueueClient`, `QueueServer`, `QueueManager`, `QueueRepository` | `complete_ticket(ticket_number)`. |
-
-Nama command, nama field, format response, dan kode error harus mengikuti `protocol.md`. Jika ada perubahan pada kontrak komunikasi, desain dan pengujian harus diperbarui.
-
----
-
-## 14. Pemetaan Desain ke Kebutuhan PRD
-
-| Kebutuhan PRD | Bagian Desain | Komponen Utama |
-| --- | --- | --- |
-| FR-01 --- Mengambil Nomor Antrean | Activity 7.1, Class Diagram | `QueueGUI`, `QueueClient`, `QueueServer`, `QueueManager`, `Ticket`, Repository |
-| FR-02 --- Melihat Informasi Antrean | Use Case UC-02 dan UC-04, UI | `QueueGUI`, `QueueManager`, Repository |
-| FR-03 --- Memeriksa Status dan Posisi | Use Case UC-03, Bagian 9 | `QueueGUI`, `QueueManager`, Repository |
-| FR-04 --- Memanggil Antrean Berikutnya | Activity 7.2 | `QueueServer`, `QueueManager`, Repository |
-| FR-05 --- Menyelesaikan Pelayanan | Activity 7.3 | `QueueServer`, `QueueManager`, Repository |
-| FR-06 --- Penyimpanan Data | Bagian 6 | `SQLiteQueueRepository` |
-| FR-07 --- Penanganan Koneksi dan Kesalahan | Bagian 11 | `QueueClient`, `QueueServer` |
-| F11 --- Multi-client Support | Bagian 12 | `QueueServer`, `QueueManager` |
-
----
-
-## 15. Keputusan Desain yang Tidak Boleh Diubah Sembarangan
-
-Keputusan berikut menjadi acuan implementasi:
-
-1. Server adalah satu-satunya pihak yang membuat nomor antrean dan mengubah status tiket.
-2. Client tidak mengakses database secara langsung.
-3. Komunikasi menggunakan TCP Socket dan JSON sesuai `protocol.md`.
-4. Satu koneksi digunakan untuk satu request dan satu response.
-5. Setiap pesan diakhiri newline.
-6. Satu loket hanya memiliki satu tiket `SERVING`.
-7. Urutan antrean mengikuti FIFO.
-8. Status hanya dapat berubah `WAITING` → `SERVING` → `DONE`.
-9. PIN petugas divalidasi di server.
-10. Informasi publik tidak menampilkan nama mahasiswa.
-11. Operasi yang mengubah data harus aman terhadap akses bersamaan.
-12. Penyimpanan data menggunakan SQLite di sisi server.
-
-Jika perubahan diperlukan, perubahan harus dibahas terlebih dahulu dan diterapkan konsisten pada PRD, `protocol.md`, source code, serta `test_plan.md`.
-
----
-
-## 16. Kriteria Desain Siap Diimplementasikan
-
-Desain dapat dianggap siap menjadi acuan implementasi jika:
-
-- [ ] Seluruh aktor dan use case telah didefinisikan.
-- [ ] Tanggung jawab setiap kelas telah dipahami.
-- [ ] Relasi antarkelas telah disepakati.
-- [ ] Struktur tabel `tickets` telah ditentukan.
-- [ ] Alur mengambil tiket telah dijelaskan.
-- [ ] Alur memanggil tiket telah dijelaskan.
-- [ ] Alur menyelesaikan pelayanan telah dijelaskan.
-- [ ] Aturan transisi status telah ditetapkan.
-- [ ] Aturan akses mahasiswa dan petugas telah ditetapkan.
-- [ ] Desain komunikasi sesuai `protocol.md`.
-- [ ] Penanganan error dan concurrency telah dipertimbangkan.
-- [ ] Tidak ada fitur di luar ruang lingkup MVP yang ditambahkan tanpa persetujuan.
-
----
-
-## 17. Dokumen Terkait
-
-| Dokumen | Fungsi |
+| Component | Implemented/intended design |
 | --- | --- |
-| `PRD.md` | Menjelaskan masalah, tujuan, pengguna, ruang lingkup, dan kebutuhan produk. |
-| `protocol.md` | Menetapkan kontrak komunikasi TCP dan JSON. |
-| `test_plan.md` | Menetapkan skenario dan kriteria pengujian. |
-| `user_guide.md` | Menjelaskan cara menggunakan aplikasi. |
-| `troubleshooting.md` | Menjelaskan masalah umum dan langkah penyelesaiannya. |
+| Current ticket card | Prominent current ticket number or a dash when no ticket is active. |
+| Waiting count card | Count of waiting tickets. |
+| Waiting list | Scrollable list of ticket numbers in FIFO order. |
+| Refresh | Manually requests GET_QUEUE with role STUDENT. |
+| Information/status | Shows feedback about retrieval and empty queue; failure-state behavior requires the repair noted in Section 16.2. |
+
+Conceptual wireframe:
+
+```text
++-------------------------------------------------------------------+
+| AntriKampus                                                       |
++----------------+--------------------------------------------------+
+| Menu           | Public Queue Display                [Refresh]   |
+|   Mahasiswa    | +----------------------+ +---------------------+ |
+|   Petugas      | | CURRENTLY SERVING    | | WAITING COUNT       | |
+| > Display      | |       Q0001          | |          2          | |
+|                | +----------------------+ +---------------------+ |
+|                | Waiting Queue                                    |
+|                | Q0002                                            |
+|                | Q0003                                            |
+|                | Last refresh feedback                            |
++----------------+--------------------------------------------------+
+| Last communication status                                        |
++-------------------------------------------------------------------+
+```
+
+The display does not expose student names, provide ticket mutation controls, request a staff PIN, or require a separate DISPLAY protocol role. In the present code it does not refresh automatically.
+
+### 10.5 Visual Guidelines and Shared Styles
+
+The existing `Theme` uses the following base colors and component-specific values.
+
+| Style role | Value |
+| --- | --- |
+| Primary | #14213D |
+| Secondary | #3B82F6 |
+| Background | #F8FAFC |
+| Surface | #FFFFFF |
+| Text | #1E293B |
+| Muted text | #64748B |
+| Border | #E2E8F0 |
+| Primary button | #1D4ED8 |
+| Button hover | #1E40AF |
+| Success | #16A34A |
+| Warning | #F59E0B |
+| Danger | #DC2626 |
+| Connection status success text | #166534 |
+| Connection status warning text | #92400E |
+| Connection status error text | #B91C1C |
+
+The primary font family is Segoe UI. The title size is 22 points, card headings are 16 points, body text is 11 points, small labels are 10 points, and the prominent display ticket font is 40 points.
 
 ---
 
-**Akhir Dokumen --- AntriKampus System Design v1.0**
+## 11. Error Handling Design
+
+### 11.1 Error Categories
+
+| Category | Example | Expected handling |
+| --- | --- | --- |
+| Input | Empty name, invalid ticket format | Reject before sending where possible; authoritative validation on server. |
+| Protocol | Malformed JSON, wrong field type, unknown command | Server returns a structured error if a response is possible; client handles invalid response framing or envelope. |
+| Authorization | Missing or incorrect staff PIN | NOT_AUTHORIZED; do not return staff-only data. |
+| Business rule | A ticket already being served | ALREADY_SERVING; do not create a second active record. |
+| Business rule | No waiting ticket | QUEUE_EMPTY when no ticket is active and none is waiting. |
+| Data | Ticket is not present | NOT_FOUND. |
+| Internal / database | Database write fails | Log internal detail and return SERVER_ERROR if possible; no success claim before commit. |
+| Network | Server unavailable, mid-request disconnect, timeout | Close resources, provide feedback, and allow a later request. |
+| Response uncertainty | Connection drops after a mutation is sent | Do not assume the operation failed or succeeded; inspect state before retrying. |
+
+Server-side error codes belong to the wire contract. ClientConnectionError and ClientProtocolError are local exception types. A server error response and an exception raised because no valid response was received are not the same event.
+
+### 11.2 Server and Client Failure Handling
+
+- The server reads until the message delimiter or failure; an incomplete request that disconnects without exceeding the size limit is not dispatched.
+- QueueError is converted to a structured response with `ok: false`, `error`, and `message`.
+- Unexpected request-processing exceptions are logged and converted to a generic SERVER_ERROR response, if possible.
+- Socket timeouts or disconnects may prevent any response from being delivered; the handler logs the problem and exits its socket context.
+- Client socket operations use a default timeout of five seconds, not a guaranteed five-second total elapsed deadline for every possible multi-chunk exchange.
+- Views should distinguish communication failure from an explicit refusal by the server and should avoid presenting stale data as a newly retrieved result.
+- In the present code, worker exception handlers often catch Exception generically. This means some protocol failures may be presented to the user as connection failures; see Section 16.2.
+
+### 11.3 Connection Status and Server/Client Down Behavior
+
+This design deliberately uses short-lived TCP connections. A label such as "Server terhubung" indicates a recent successful exchange, not a continuous connection. The UI detects server unavailability when an attempted request fails; it does not run a background PING or periodic heartbeat. PING remains available as a protocol health check for testing or explicit diagnostic requests.
+
+A disconnected client is detected while its handler is reading or writing a request, or when a socket timeout occurs. If the client closes when it has no active connection, the server does not maintain a session to detect. Such a closure does not prevent other clients from connecting.
+
+The GUI should allow new requests or manual Refresh after the server recovers. A previous successful view is merely a snapshot until another request succeeds.
+
+### 11.4 Deterministic Completion Error Precedence
+
+For COMPLETE_TICKET, the supplied server/manager implementations follow this order:
+
+| Order | Condition | Result |
+| ---: | --- | --- |
+| 1 | Invalid or missing staff PIN | NOT_AUTHORIZED |
+| 2 | Missing or non-string ticket_number | INVALID_REQUEST |
+| 3 | Invalid ticket-number format | VALIDATION_ERROR |
+| 4 | Valid-format ticket not found | NOT_FOUND |
+| 5 | Ticket exists but is not SERVING, and no SERVING ticket exists | NO_ACTIVE_TICKET |
+| 6 | Ticket exists but is not SERVING, and another SERVING ticket exists | INVALID_STATUS |
+| 7 | Ticket is SERVING | Update to DONE and return success if processing succeeds. |
+
+The protocol and test plan should use this deterministic order when they are revised.
+
+### 11.5 Privacy and Security Constraints
+
+- Server-side PIN validation is performed for protected commands, using `hmac.compare_digest` for the configured and supplied values.
+- The client PIN entry is masked visually; masking is not network encryption.
+- The server uses public response projections containing ticket number and status and a staff projection containing student name when required.
+- The real staff PIN is supplied through an environment variable and should not appear in source code or test evidence.
+- TCP is unencrypted. Use only a trusted LAN and fictional data for demonstration. The server is not intended to be exposed publicly.
+- No per-user login session, TLS, or production-grade access management is implemented.
+
+---
+
+## 12. Concurrency Design
+
+### 12.1 Server Thread-per-Connection Model
+
+```mermaid
+flowchart TB
+    A["QueueServer accept loop"]
+    A --> B["Handler thread A"]
+    A --> C["Handler thread B"]
+    A --> D["Handler thread C"]
+    B --> M["Shared QueueManager"]
+    C --> M
+    D --> M
+    M --> L["One threading.Lock around critical operations"]
+    L --> P["SQLiteQueueRepository"]
+    P --> DB[("SQLite database")]
+```
+
+The listener accepts concurrent client connections and starts a daemon thread for each accepted socket. Each handler processes one request and then exits. The listening loop periodically checks its running flag; a handler failure is normally isolated from other requests.
+
+### 12.2 Critical Sections and Snapshot Reads
+
+| Method | Current lock usage | Reason |
+| --- | --- | --- |
+| create_ticket | Holds the lock while saving the newly created record. | Serialize manager-controlled creation. |
+| call_next | Holds the lock over active-ticket check, FIFO selection, and update. | Prevent two requests from both promoting a ticket to SERVING. |
+| complete_ticket | Holds the lock over lookup, state check, and update. | Prevent repeated or conflicting transitions. |
+| get_queue | Holds the lock while loading all tickets, then derives the current/waiting lists from the retrieved records. | Return a coherent snapshot of manager-controlled state. |
+| get_position | Holds the lock over lookup, waiting order, and active-ticket checks. | Use consistent values for position and estimate. |
+| get_ticket | Does not acquire an independent lock; it is used within the above locked operations where needed. | Prevent nested acquisition of the non-reentrant lock. |
+
+The application-level lock protects operations performed through one QueueManager instance in one server process. The SQLite connection is separately managed per repository operation; the design does not claim safe coordination across independent server processes writing to the same database.
+
+### 12.3 Concurrent Request Example
+
+Two clients may send CALL_NEXT while there is no SERVING ticket and one or more waiting tickets.
+
+1. The first handler acquires the manager lock and verifies that no ticket is being served.
+2. It selects the earliest WAITING ticket, updates it to SERVING, and releases the lock.
+3. The second handler enters the protected section only after the first has exited.
+4. The second handler now observes a SERVING ticket and returns ALREADY_SERVING.
+
+This prevents the specific race condition under the intended architecture. Concurrent creation uses the repository's transactional unique-number allocation. Actual correctness under concurrent load must still be demonstrated through testing.
+
+### 12.4 GUI Worker and Main-thread Coordination
+
+The three GUI views use background daemon threads for socket communication rather than performing potentially blocking socket calls in a normal Tkinter button callback.
+
+```mermaid
+sequenceDiagram
+    participant UI as Tkinter Main Thread
+    participant W as Worker Thread
+    participant C as QueueClient
+    participant Q as Thread-safe Queue
+
+    UI->>UI: Validate input; disable relevant controls
+    UI->>W: Start request worker
+    W->>C: send_request(request)
+    C-->>W: Response or exception
+    W->>Q: Put result
+    loop Result not yet available
+        UI->>Q: Try get_nowait via after(50)
+    end
+    Q-->>UI: Success flag and response data
+    UI->>UI: Re-enable controls; update GUI or show feedback
+```
+
+The worker thread does not directly modify Tkinter widgets. The event thread uses `after(50, ...)` to check the result queue and update the UI. This 50 ms interval polls an in-process result queue; it is not a periodic network refresh. StaffView and DisplayView maintain an explicit busy flag; StudentView disables its action/navigation buttons while a request is pending.
+
+DisplayView additionally tracks its scheduled callback so it can cancel it on destruction. Concurrency responsiveness and failure-path behavior should be demonstrated through GUI tests rather than inferred solely from code.
+
+---
+
+## 13. Design-to-Protocol Mapping
+
+The six command names are unchanged. The public Queue Display is another caller of GET_QUEUE, not a new command.
+
+| Command | Request fields after cmd | Server handling | Primary GUI / use |
+| --- | --- | --- | --- |
+| PING | None | Return `ok: true` and `reply: "PONG"`. | Protocol test or explicit health check; no automatic GUI heartbeat. |
+| TAKE_TICKET | name | require_text, manager.create_ticket, public projection + created_at. | StudentView.take_ticket |
+| GET_QUEUE | role; staff_pin if STAFF | Validate role; check PIN only for STAFF; manager.get_queue(); project records and count. | StudentView, StaffView, DisplayView |
+| GET_TICKET | ticket_number | require_text; manager.get_position(ticket_number); public projection + position and estimated_wait_minutes. | StudentView.check_ticket |
+| CALL_NEXT | staff_pin | Check PIN; manager.call_next(); authorized staff projection + called_at. | StaffView.call_next |
+| COMPLETE_TICKET | staff_pin, ticket_number | Check PIN and input; manager.complete_ticket(); public ticket projection + completed_at. | StaffView.complete_ticket |
+
+### 13.1 Response Contract Summary
+
+A successful response has a boolean `ok: true` and the command-specific fields below.
+
+| Command | Successful response fields in addition to ok |
+| --- | --- |
+| PING | reply |
+| TAKE_TICKET | ticket_number, status, created_at |
+| GET_QUEUE | current_ticket, waiting_count, waiting_tickets |
+| GET_TICKET | ticket_number, status, position, estimated_wait_minutes |
+| CALL_NEXT | ticket_number, status, customer_name, called_at |
+| COMPLETE_TICKET | ticket_number, status, completed_at |
+
+Public ticket summaries contain `ticket_number` and `status`. Staff queue summaries additionally contain `customer_name`. For an empty waiting queue, `waiting_tickets` is an empty array and `waiting_count` is 0; when no ticket is being served, `current_ticket` is null.
+
+A structured error response contains boolean `ok: false`, a stable `error` code, and a human-readable `message`. In the actual backend, missing or incorrectly typed string fields are rejected as INVALID_REQUEST; an unrecognized string role or an incorrectly formatted ticket number is rejected as VALIDATION_ERROR. PIN failures use NOT_AUTHORIZED.
+
+### 13.2 Framing and Configuration
+
+- Transport: TCP over IPv4 in the default server configuration.
+- Encoding: UTF-8 JSON, one object per message, terminated by newline.
+- Maximum request payload: 4096 bytes before the delimiter; the backend enforces the same specified limit.
+- Maximum client response payload: 1 MiB before the delimiter.
+- Default port: 5050.
+- Default socket timeout: 5 seconds.
+- One connection is used per request and response.
+
+Detailed examples, command-specific schemas, and error definitions are maintained in `protocol.md`. This design describes the observed implementation while the protocol document is awaiting its own consistency revision.
+
+---
+
+## 14. Design-to-Requirements Mapping
+
+The following mapping retains all PRD v1.1 requirement identifiers and includes F12 for the existing public display.
+
+| PRD requirement | Design reference | Main implementation |
+| --- | --- | --- |
+| FR-01 / F01 Obtain Queue Ticket | Sections 4, 5, 7.1, 6.4 | StudentView → QueueClient → QueueServer → QueueManager → QueueRepository |
+| FR-02 / F02 View Queue Information | Sections 4, 7.4, 10 | Three views, QueueServer.process (GET_QUEUE), QueueManager.get_queue |
+| F08 Refresh Queue | Sections 7.4, 10, 11.3 | Each view's refresh_queue method |
+| F12 Public Queue Display | Sections 4, 5.3J, 7.4, 10.4 | DisplayView using GET_QUEUE / STUDENT |
+| FR-03 / F03, F04, F05 Check Ticket, Position, Estimate | Sections 7.5, 9 | StudentView, QueueManager.get_position |
+| FR-04 / F06 Call Next | Sections 7.2, 8, 12 | StaffView, QueueServer, QueueManager.call_next |
+| FR-05 / F07 Complete Ticket | Sections 7.3, 8, 11.4, 12 | StaffView, QueueServer, QueueManager.complete_ticket |
+| FR-06 / F09 Data Persistence | Section 6 | SQLiteQueueRepository and SQLite |
+| FR-07 / F10 Error and Connection Handling | Sections 7.6, 11, 12.4 | QueueClient, QueueServer, and GUI result handlers |
+| F11 Multi-client Support | Sections 3, 12 | QueueServer handler threads and shared QueueManager |
+
+| Non-functional requirement | Relevant design / validation |
+| --- | --- |
+| NFR-01 Performance | Short-lived request–response exchanges; measure normal LAN latency against the 1-second target in the test plan. |
+| NFR-02 Concurrent Access | Thread-per-connection model, application lock, and transactions; evaluate at least 10 concurrent clients. |
+| NFR-03 Reliability | Handler-level failure handling and GUI error feedback; test server and client down cases. |
+| NFR-04 Persistence | SQLite schema and normal restart using the same database. |
+| NFR-05 Usability | Three-page navigation, readable ticket information, and feedback; verify with GUI/usability testing. |
+| NFR-06 Access Control | PIN validation for every protected command. |
+| NFR-07 Privacy | Role-specific response projections and read-only public display. |
+| NFR-08 Maintainability | Layer boundaries, interface contracts, repository abstraction, and documented responsibilities. |
+
+Performance targets and test outcomes are not demonstrated by architecture diagrams. Evidence must be collected using `test_plan.md` and recorded in the final evaluation.
+
+---
+
+## 15. Baseline Design Decisions
+
+1. One server process and one shared QueueManager instance own queue state.
+2. Client views consume server data through QueueClient and do not directly access database or business objects.
+3. Six existing JSON commands form the communication contract.
+4. One TCP connection is used per request/response, with newline framing.
+5. The public Queue Display reuses the STUDENT information contract.
+6. Queue order follows creation time and database ID.
+7. A single ticket may be SERVING at any time under the intended architecture.
+8. Allowed ticket progression is WAITING → SERVING → DONE.
+9. PIN authorization is checked by the server for each protected operation.
+10. Public information excludes student names.
+11. The manager coordinates concurrent queue operations, and the repository manages SQLite connections and write transactions.
+12. GUI communication uses workers and main-thread result processing.
+13. Queue refresh is on demand, except the follow-up refresh triggered by successful staff actions.
+14. Connection feedback represents the most recent communication, not real-time monitoring or a session.
+15. Persistence is retained using the same SQLite database path after normal restart.
+
+Changes that affect these decisions should be reviewed by the team and reflected consistently in the requirements, design, protocol, source code, and test cases.
+
+---
+
+
+**End of Document — AntriKampus System Design Document v1.1**

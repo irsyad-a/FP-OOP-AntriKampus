@@ -10,6 +10,7 @@ from .styles import Theme
 class StaffView(ttk.Frame):
 
     def __init__(self, parent, app):
+        """Siapkan state view petugas, bangun widget, dan pantau perubahan PIN."""
         super().__init__(parent)
 
         self.app = app
@@ -37,6 +38,7 @@ class StaffView(ttk.Frame):
 
 
     def create_widgets(self):
+        """Bangun judul dan seluruh bagian card petugas."""
 
         ttk.Label(
             self,
@@ -50,6 +52,7 @@ class StaffView(ttk.Frame):
 
 
     def create_pin_section(self):
+        """Bagian input PIN petugas dan tombol refresh antrean."""
 
         card = ttk.Frame(
             self,
@@ -95,6 +98,7 @@ class StaffView(ttk.Frame):
 
 
     def create_current_ticket(self):
+        """Bagian tiket yang sedang dilayani beserta tombol aksinya."""
 
         card = ttk.Frame(
             self,
@@ -157,6 +161,7 @@ class StaffView(ttk.Frame):
 
 
     def create_queue_table(self):
+        """Tabel antrean menunggu dengan kolom nomor, nama, dan status."""
 
         card = ttk.Frame(
             self,
@@ -175,8 +180,10 @@ class StaffView(ttk.Frame):
 
         table_frame = ttk.Frame(
             card,
-            style="Card.TFrame"
-        )
+        style="Card.TFrame"
+)
+
+        table_frame.pack(fill="both", expand=True)
 
    
 
@@ -246,6 +253,7 @@ class StaffView(ttk.Frame):
 
 
     def get_pin(self):
+        """Ambil PIN petugas; None bila kosong agar pemanggil berhenti."""
 
         pin = self.pin_var.get()
 
@@ -262,6 +270,7 @@ class StaffView(ttk.Frame):
 
 
     def refresh_queue(self):
+        """Minta data antrean dengan menyertakan PIN petugas."""
 
         pin = self.get_pin()
 
@@ -281,6 +290,7 @@ class StaffView(ttk.Frame):
 
 
     def show_queue(self, response):
+        """Perbarui tiket aktif, isi tabel antrean, dan jumlah menunggu."""
 
         current = response["current_ticket"]
         waiting = response["waiting_tickets"]
@@ -329,6 +339,7 @@ class StaffView(ttk.Frame):
 
 
     def call_next(self):
+        """Minta server memanggil tiket berikutnya dalam antrean."""
 
         pin = self.get_pin()
 
@@ -347,6 +358,7 @@ class StaffView(ttk.Frame):
 
 
     def show_called_ticket(self, response):
+        """Konfirmasi tiket terpanggil lalu muat ulang antrean."""
 
         number = response["ticket_number"]
 
@@ -361,6 +373,7 @@ class StaffView(ttk.Frame):
 
 
     def complete_ticket(self):
+        """Selesaikan tiket aktif setelah petugas mengonfirmasi."""
 
         pin = self.get_pin()
 
@@ -397,6 +410,7 @@ class StaffView(ttk.Frame):
 
 
     def show_completed_ticket(self, response):
+        """Konfirmasi penyelesaian tiket lalu muat ulang antrean."""
 
         number = response["ticket_number"]
 
@@ -411,6 +425,7 @@ class StaffView(ttk.Frame):
 
 
     def clear_queue(self, *args):
+        """Kosongkan tampilan antrean; juga dipanggil saat PIN berubah."""
 
         self.active_ticket = None
 
@@ -427,6 +442,7 @@ class StaffView(ttk.Frame):
 
 
     def destroy(self):
+        """Lepas jejak listener PIN sebelum widget dihancurkan."""
 
         self.pin_var.trace_remove(
             "write",
@@ -437,6 +453,7 @@ class StaffView(ttk.Frame):
 
 
     def set_busy(self, busy):
+        """Kunci atau buka tombol dan input PIN selama request berjalan."""
 
         self.busy = busy
 
@@ -452,6 +469,7 @@ class StaffView(ttk.Frame):
 
 
     def send_request(self, request, on_success):
+        """Kirim request di thread terpisah agar UI tidak beku, lalu kirim hasilnya ke UI thread."""
 
         if self.busy:
             return
@@ -471,6 +489,7 @@ class StaffView(ttk.Frame):
         self.set_busy(True)
 
         def worker():
+            """Menjalankan request socket di luar thread UI."""
 
             try:
                 response = client.send_request(request)
@@ -480,6 +499,7 @@ class StaffView(ttk.Frame):
                 results.put((False, None))
 
         def check_result():
+            """Poll hasil worker di thread UI, cek protokol, lalu panggil on_success."""
 
             try:
                 success, response = results.get_nowait()

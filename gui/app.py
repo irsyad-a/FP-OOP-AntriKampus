@@ -10,6 +10,7 @@ class QueueGUI(tk.Tk):
 
 
     def __init__(self, client=None):
+        """Inisialisasi jendela utama: atur ukuran, susun layout, dan daftarkan tiap halaman."""
         super().__init__()
         
 
@@ -39,6 +40,7 @@ class QueueGUI(tk.Tk):
         self.show_student_dashboard()
 
     def create_layout(self):
+        """Susun kerangka tampilan: header, sidebar, area konten, dan footer."""
 
         setup_styles(self)
 
@@ -71,6 +73,7 @@ class QueueGUI(tk.Tk):
         )
 
     def create_header(self):
+        """Bangun header berisi judul dan deskripsi singkat aplikasi."""
 
         header = tk.Frame(
             self,
@@ -97,6 +100,7 @@ class QueueGUI(tk.Tk):
         ).pack(anchor="w")
 
     def create_sidebar(self, parent):
+        """Bangun menu navigasi dan simpan tiap tombol agar bisa ditandai aktif."""
 
         sidebar = tk.Frame(
             parent,
@@ -143,6 +147,7 @@ class QueueGUI(tk.Tk):
             self.nav_buttons[name] = button
 
     def register_view(self, page, view_class):
+        """Petakan nama halaman ke kelas view yang akan dipakai."""
 
         if page not in self.nav_buttons:
             raise ValueError("Halaman tidak dikenal")
@@ -150,6 +155,7 @@ class QueueGUI(tk.Tk):
         self.views[page] = view_class
 
     def show_page(self, page):
+        """Ganti halaman aktif: hapus konten lama, muat view baru, dan tandai menu aktif."""
 
         if page not in self.nav_buttons:
             raise ValueError("Halaman tidak dikenal")
@@ -191,6 +197,7 @@ class QueueGUI(tk.Tk):
 
 
     def show_placeholder(self, page):
+        """Tampilkan isi cadangan untuk halaman yang view-nya belum tersedia."""
 
         pages = {
             "student": (
@@ -233,17 +240,21 @@ class QueueGUI(tk.Tk):
 
 
     def show_student_dashboard(self):
+        """Buka halaman dashboard mahasiswa."""
         self.show_page("student")
 
 
     def show_staff_dashboard(self):
+        """Buka halaman dashboard petugas."""
         self.show_page("staff")
 
 
     def show_display(self):
+        """Buka halaman display antrean."""
         self.show_page("display")
 
     def show_placeholder(self, page):
+        """Tampilkan isi cadangan untuk halaman yang view-nya belum tersedia."""
 
         pages = {
             "student": (
@@ -289,6 +300,7 @@ class QueueGUI(tk.Tk):
         ).pack(anchor="w")
 
     def create_footer(self):
+        """Bangun footer yang menampilkan status koneksi ke server."""
 
         footer = tk.Frame(
             self,
@@ -311,6 +323,7 @@ class QueueGUI(tk.Tk):
 
 
     def set_connection_status(self, connected):
+        """Perbarui teks dan warna indikator koneksi di footer."""
 
         if connected is True:
             self.connection_text.set("Server terhubung")

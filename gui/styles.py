@@ -44,6 +44,7 @@ class Theme:
     SUCCESS_HOVER = "#14532D"
 
 def setup_styles(root):
+    """Daftarkan seluruh style ttk kustom agar tampilan konsisten antar halaman."""
 
     style = ttk.Style(root)
 

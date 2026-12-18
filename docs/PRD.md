@@ -1,574 +1,655 @@
 # AntriKampus — Product Requirements Document (PRD)
+# AntriKampus — Product Requirements Document (PRD)
 
-| Informasi | Keterangan |
+| Information | Details |
 | --- | --- |
-| Nama produk | AntriKampus |
-| Jenis dokumen | Product Requirements Document (PRD) |
-| Versi | 1.0 |
-| Status | Draft — acuan awal implementasi |
-| Tanggal | 15 Desember 2026 |
-| Platform | Aplikasi desktop berbasis client--server |
-| Bahasa pemrograman | Python 3 |
-
-> **Tujuan dokumen:** PRD ini menjadi acuan kebutuhan produk dan batasan pengembangan AntriKampus. Implementasi harus mengikuti kebutuhan yang disepakati di sini. Perubahan fitur atau arsitektur perlu dicatat dan disetujui sebelum diterapkan.
+| Product name | AntriKampus |
+| Document type | Product Requirements Document (PRD) |
+| Version | 1.1 |
+| Status | Revised draft — pending team review and acceptance testing |
+| Original date | 15 December 2026 |
+| Revision date | 18 December 2026 |
 
 ---
 
-## 1. Ringkasan Produk
+## 1. Product Overview
 
-AntriKampus adalah aplikasi antrean digital sederhana untuk membantu pengelolaan layanan administrasi kampus. Mahasiswa dapat mengambil nomor antrean dan memeriksa status antreannya melalui aplikasi client. Petugas dapat melihat daftar antrean, memanggil mahasiswa berikutnya, dan menyelesaikan pelayanan melalui aplikasi petugas.
+AntriKampus is a simple digital queue management application for campus administrative services. Students can obtain queue tickets, view public queue information, and check the status of their tickets. Service staff can view the queue, call the next student, and complete the current service. A dedicated public Queue Display presents the current ticket and waiting queue without exposing student names.
 
-Sistem menggunakan arsitektur **client--server**. Seluruh aturan antrean dan penyimpanan data dikelola oleh server. Client berkomunikasi dengan server menggunakan TCP Socket dengan pesan JSON. Data antrean disimpan dalam database SQLite.
+The application uses a **client–server architecture**. The server controls the queue, validates requests, applies business rules, and manages persistent data. Desktop clients communicate with the server through TCP sockets using JSON messages. Queue records are stored in a server-side SQLite database.
 
-### 1.1 Pernyataan Masalah
+### 1.1 Problem Statement
 
-Pengelolaan antrean secara manual dapat menimbulkan beberapa kendala:
+A manually managed queue may present several problems:
 
-1. Mahasiswa perlu bertanya langsung kepada petugas untuk mengetahui kondisi antrean.
-2. Mahasiswa tidak selalu mengetahui nomor yang sedang dilayani dan posisi antreannya.
-3. Petugas perlu memberikan informasi antrean secara berulang.
-4. Pencatatan manual berisiko menimbulkan nomor terlewat, urutan tidak konsisten, atau data sulit ditelusuri.
-5. Informasi antrean dapat berbeda apabila pencatatan dilakukan pada beberapa tempat tanpa sumber data terpusat.
+1. Students may need to ask staff directly for queue information.
+2. Students may not know which ticket is being served or how far they are from the front of the queue.
+3. Staff may need to provide the same queue information repeatedly.
+4. Manual records may lead to skipped numbers, inconsistent service order, or difficulty retrieving previous records.
+5. Queue information may become inconsistent when multiple users rely on separate records.
 
-AntriKampus menawarkan pencatatan antrean terpusat agar mahasiswa dan petugas memperoleh informasi dari sumber data yang sama.
+### 1.2 Proposed Solution
 
-> **Catatan validasi masalah:** poin-poin di atas merupakan dasar atau hipotesis perancangan. Jika laporan akhir menyatakan masalah tersebut sebagai kondisi nyata di kampus, tim perlu mendukungnya dengan observasi atau wawancara singkat.
+AntriKampus provides one central server for queue management. Students and service staff use their respective views in the desktop client. A public display view provides read-only queue information for people waiting for service.
 
-### 1.2 Solusi yang Ditawarkan
-
-AntriKampus menyediakan satu server sebagai pusat pengelolaan antrean. Mahasiswa dan petugas menggunakan client masing-masing untuk mengirim permintaan dan menerima informasi antrean. Server memvalidasi setiap permintaan, menerapkan aturan antrean, lalu menyimpan perubahan ke SQLite.
+The server receives each request, validates it, performs the required queue operation, and returns the result to the client. By maintaining a single source of queue data, the system allows multiple clients to retrieve consistent information from the same server.
 
 ---
 
-## 2. Tujuan Produk
+## 2. Product Objectives
 
-Tujuan pengembangan AntriKampus adalah:
+The objectives of AntriKampus are to:
 
-1. Memungkinkan mahasiswa mengambil nomor antrean melalui aplikasi.
-2. Menyediakan informasi nomor yang sedang dilayani dan antrean yang menunggu.
-3. Memungkinkan mahasiswa memeriksa status dan posisi nomor antreannya.
-4. Membantu petugas memanggil antrean berikutnya dan menyelesaikan pelayanan.
-5. Menyimpan data antrean secara persisten agar tidak hilang ketika server dimulai ulang secara normal.
-6. Menerapkan konsep Object-Oriented Programming (OOP), GUI, TCP Socket, JSON, database, dan multithreading dalam satu aplikasi yang dapat didemonstrasikan.
-
----
-
-## 3. Target Pengguna
-
-### 3.1 Mahasiswa
-
-Mahasiswa adalah pengguna yang membutuhkan layanan administrasi kampus.
-
-**Kebutuhan mahasiswa:**
-
-- Mengambil nomor antrean dengan memasukkan nama.
-- Melihat nomor antrean yang sedang dilayani.
-- Melihat jumlah antrean yang menunggu.
-- Memeriksa status nomor antreannya.
-- Mengetahui posisi antrean dan perkiraan waktu tunggu.
-
-### 3.2 Petugas
-
-Petugas adalah pengguna yang mengelola urutan dan status pelayanan.
-
-**Kebutuhan petugas:**
-
-- Mengakses fungsi petugas menggunakan PIN.
-- Melihat daftar antrean beserta nama mahasiswa.
-- Melihat nomor yang sedang dilayani.
-- Memanggil antrean berikutnya.
-- Menyelesaikan pelayanan pada antrean aktif.
+1. Allow students to obtain a queue ticket through a desktop application.
+2. Provide information about the ticket currently being served and the waiting queue.
+3. Allow students to check ticket status, queue position, and estimated waiting time.
+4. Help service staff call the next ticket and complete the current service.
+5. Provide a dedicated, read-only public queue display.
+6. Store queue records persistently so that data remains available after a normal server restart.
+7. Demonstrate object-oriented programming (OOP), graphical user interfaces (GUI), TCP socket communication, JSON, database connectivity, and multithreading in an integrated application.
 
 ---
 
-## 4. Ruang Lingkup Produk
+## 3. Target Users
 
-### 4.1 Fitur yang Termasuk (In-Scope)
+### 3.1 Students
 
-| ID | Fitur | Deskripsi |
+Students are users who need campus administrative services.
+
+**User needs:**
+
+- Obtain a queue ticket by entering a name.
+- View the ticket currently being served.
+- View the number and list of waiting tickets.
+- Check the status of a ticket using its ticket number.
+- View queue position and an estimated waiting time.
+
+### 3.2 Service Staff
+
+Service staff manage the queue and the service process.
+
+**User needs:**
+
+- Access protected staff operations using a PIN.
+- View waiting tickets together with student names.
+- View the ticket and student currently being served.
+- Call the next waiting ticket.
+- Complete the current service.
+
+### 3.3 Public Queue Display Viewers
+
+Public display viewers include students and other people monitoring the queue.
+
+**User needs:**
+
+- Identify the ticket currently being served.
+- View the number of waiting tickets.
+- View the waiting ticket numbers in queue order.
+- Refresh the public information without entering a staff PIN.
+
+The Queue Display is a read-only view, not a third authenticated user role. It retrieves the same public queue information available to students.
+
+---
+
+## 4. Product Scope
+
+### 4.1 In-Scope Features
+
+| ID | Feature | Description |
 | --- | --- | --- |
-| F01 | Take Queue | Mahasiswa memasukkan nama dan mengambil nomor antrean. |
-| F02 | Queue Dashboard | Menampilkan nomor yang sedang dilayani dan antrean yang menunggu. |
-| F03 | Check Ticket | Mahasiswa memeriksa status nomor antreannya. |
-| F04 | Queue Position | Menampilkan posisi antrean mahasiswa. |
-| F05 | Estimated Waiting Time | Menampilkan estimasi waktu tunggu berdasarkan aturan sederhana. |
-| F06 | Call Next | Petugas memanggil antrean WAITING paling awal. |
-| F07 | Complete Ticket | Petugas menyelesaikan antrean yang sedang dilayani. |
-| F08 | Refresh Queue | Client meminta informasi antrean terbaru dari server. |
-| F09 | Data Persistence | Server menyimpan data antrean pada SQLite. |
-| F10 | Connection Handling | Client menampilkan pesan yang sesuai ketika server tidak dapat dihubungi. |
-| F11 | Multi-client Support | Server menangani koneksi dari lebih dari satu client. |
+| F01 | Take Queue Ticket | A student enters a name and obtains a newly generated queue ticket. |
+| F02 | Queue Dashboard | Displays the current ticket and waiting queue information. |
+| F03 | Check Ticket | Retrieves the status of a ticket using its ticket number. |
+| F04 | Queue Position | Displays the position of a waiting ticket. |
+| F05 | Estimated Waiting Time | Displays a simple estimated waiting time based on the queue state. |
+| F06 | Call Next | Allows authorized staff to call the earliest waiting ticket. |
+| F07 | Complete Ticket | Allows authorized staff to complete the ticket currently being served. |
+| F08 | Refresh Queue | Retrieves the latest queue information from the server when requested by the user. |
+| F09 | Data Persistence | Stores queue records and status changes in SQLite. |
+| F10 | Connection Handling | Provides understandable feedback when communication with the server fails. |
+| F11 | Multi-client Support | Allows multiple clients to access the same server. |
+| F12 | Public Queue Display | Provides a dedicated, read-only display of the current ticket, waiting count, and waiting ticket numbers without student names. |
 
-### 4.2 Fitur yang Tidak Termasuk (Out-of-Scope)
+F12 uses the existing public queue retrieval functionality defined in FR-02. It does not require a new network command or authorization role.
 
-Fitur berikut tidak dikembangkan pada versi pertama:
+### 4.2 Out-of-Scope Features
 
-- Registrasi dan login akun mahasiswa.
-- Banyak jenis layanan atau banyak loket.
-- Notifikasi melalui WhatsApp, SMS, atau email.
-- Pembayaran layanan.
-- Aplikasi Android atau iOS.
-- Deployment cloud atau hosting publik.
-- Integrasi sistem akademik kampus.
-- Rekomendasi atau prediksi berbasis AI.
-- Reset nomor antrean otomatis setiap hari.
+The first version does not include:
 
-Pembatasan tersebut dibuat agar versi awal tetap sederhana, dapat diselesaikan dalam waktu yang tersedia, dan seluruh fungsi inti dapat diuji.
+- Student account registration or login.
+- Multiple service categories or service counters.
+- Automatic or periodic queue refresh and real-time push notifications.
+- Automatic daily ticket-number reset.
+- Ticket cancellation, rescheduling, or priority queues.
+- Notifications through WhatsApp, SMS, or email.
+- Service payments.
+- Android or iOS applications.
+- Cloud deployment or public hosting of the server.
+- Integration with campus academic information systems.
+- AI-based recommendations or waiting-time prediction.
+- Production-grade authentication or encrypted TCP communication.
 
----
-
-## 5. Kebutuhan Fungsional
-
-### FR-01 --- Mengambil Nomor Antrean
-
-**Aktor:** Mahasiswa.
-
-Sistem harus memungkinkan mahasiswa mengambil nomor antrean dengan memasukkan nama.
-
-**Alur utama:**
-
-1. Mahasiswa membuka Student Dashboard.
-2. Mahasiswa memasukkan nama.
-3. Mahasiswa memilih tombol **Take Queue**.
-4. Client mengirim permintaan kepada server.
-5. Server memvalidasi data nama.
-6. Server membuat nomor antrean baru.
-7. Server menyimpan data antrean ke SQLite.
-8. Server mengirim nomor antrean dan status kepada client.
-9. Client menampilkan nomor antrean yang berhasil dibuat.
-
-**Kriteria penerimaan:**
-
-- Nama wajib diisi dan tidak boleh hanya berisi spasi.
-- Panjang nama maksimum 50 karakter.
-- Nomor antrean dibuat oleh server, bukan oleh client.
-- Nomor antrean harus unik.
-- Nomor antrean baru memiliki status `WAITING`.
-- Jika penyimpanan gagal, client menerima pesan kegagalan dan tidak menampilkan tiket seolah-olah berhasil dibuat.
-
-### FR-02 --- Melihat Informasi Antrean
-
-**Aktor:** Mahasiswa dan Petugas.
-
-Sistem harus menampilkan informasi antrean terbaru yang diperoleh dari server.
-
-Informasi untuk mahasiswa:
-
-- Nomor yang sedang dilayani.
-- Jumlah antrean yang menunggu.
-- Daftar nomor antrean yang menunggu.
-- Informasi publik tidak menampilkan nama mahasiswa.
-
-Informasi untuk petugas:
-
-- Nomor dan nama mahasiswa yang sedang dilayani.
-- Daftar nomor dan nama mahasiswa yang menunggu.
-- Jumlah antrean yang menunggu.
-
-**Kriteria penerimaan:**
-
-- Data berasal dari server.
-- Daftar antrean mengikuti urutan FIFO.
-- Informasi dapat diperbarui melalui tombol **Refresh**.
-- Data lengkap untuk petugas hanya dapat diperoleh setelah PIN divalidasi server.
-
-### FR-03 --- Memeriksa Status dan Posisi Antrean
-
-**Aktor:** Mahasiswa.
-
-Mahasiswa dapat memasukkan nomor antrean untuk mengetahui status dan posisinya.
-
-Sistem menampilkan:
-
-- Nomor antrean.
-- Status antrean.
-- Posisi antrean jika masih menunggu.
-- Perkiraan waktu tunggu.
-
-**Kriteria penerimaan:**
-
-- Nomor antrean harus ditemukan di database.
-- Nomor yang tidak ditemukan menghasilkan pesan yang jelas.
-- Sistem tidak menampilkan nama mahasiswa pada hasil pemeriksaan publik.
-- Posisi antrean dihitung berdasarkan urutan tiket berstatus `WAITING`.
-
-### FR-04 --- Memanggil Antrean Berikutnya
-
-**Aktor:** Petugas.
-
-Petugas dapat memanggil antrean `WAITING` yang paling awal.
-
-**Aturan proses:**
-
-1. Server memvalidasi PIN petugas.
-2. Server memeriksa apakah masih ada tiket berstatus `SERVING`.
-3. Jika masih ada tiket `SERVING`, pemanggilan ditolak.
-4. Jika tidak ada tiket `SERVING`, server memilih tiket `WAITING` paling awal.
-5. Status tiket yang dipilih berubah menjadi `SERVING`.
-6. Server mencatat waktu pemanggilan dan menyimpan perubahan.
-7. Server mengirim hasil kepada client petugas.
-
-**Kriteria penerimaan:**
-
-- Hanya petugas dengan PIN valid yang dapat menjalankan fungsi ini.
-- Hanya satu tiket yang boleh berstatus `SERVING` pada satu waktu.
-- Jika tidak ada tiket `WAITING`, server mengirim pesan `QUEUE_EMPTY`.
-- Pemilihan tiket dan perubahan status harus dilindungi dari konflik permintaan bersamaan.
-
-### FR-05 --- Menyelesaikan Pelayanan
-
-**Aktor:** Petugas.
-
-Petugas dapat menyelesaikan tiket yang sedang dilayani.
-
-**Aturan proses:**
-
-1. Petugas memilih atau mengonfirmasi tiket aktif.
-2. Client mengirim nomor tiket dan PIN kepada server.
-3. Server memvalidasi PIN.
-4. Server memastikan tiket ditemukan dan berstatus `SERVING`.
-5. Server mengubah status menjadi `DONE`.
-6. Server mencatat waktu selesai.
-7. Server mengirim respons berhasil kepada client.
-
-**Kriteria penerimaan:**
-
-- Hanya tiket berstatus `SERVING` yang dapat diselesaikan.
-- Tiket yang sudah `DONE` tidak dapat diselesaikan kembali.
-- Jika tiket tidak valid, status data tidak berubah.
-- Perubahan disimpan ke SQLite.
-
-### FR-06 --- Penyimpanan Data
-
-Sistem harus menyimpan data antrean pada SQLite di sisi server.
-
-**Kriteria penerimaan:**
-
-- Data antrean tetap tersedia setelah server dihentikan dan dijalankan kembali secara normal.
-- Nomor antrean tidak dibuat ulang sehingga menyebabkan duplikasi.
-- Perubahan status tersimpan secara konsisten.
-- Client tidak mengakses database secara langsung.
-
-### FR-07 --- Penanganan Koneksi dan Kesalahan
-
-Sistem harus menangani kondisi berikut:
-
-- Server tidak aktif.
-- Koneksi terputus.
-- Request JSON tidak valid.
-- Command tidak dikenal.
-- Data input tidak memenuhi validasi.
-- PIN petugas tidak valid.
-- Nomor antrean tidak ditemukan.
-- Database mengalami kesalahan.
-
-**Kriteria penerimaan:**
-
-- Client menampilkan pesan yang dapat dipahami pengguna.
-- Satu client yang terputus tidak menyebabkan server berhenti.
-- Kesalahan satu request tidak menghentikan seluruh proses server.
-- Socket dan thread client ditutup dengan aman.
+These limits keep the minimum viable product (MVP) manageable and allow the team to focus on its core functionality.
 
 ---
 
-## 6. Aturan Bisnis
+## 5. Functional Requirements
 
-### 6.1 Status Antrean
+### FR-01 — Obtain a Queue Ticket
 
-| Status | Arti |
+**Actor:** Student.
+
+The system shall allow a student to obtain a queue ticket by entering a name.
+
+**Main flow:**
+
+1. The student opens the Student Dashboard.
+2. The student enters a name and selects the **Ambil Nomor** (Take Ticket) button.
+3. The client sends a ticket creation request to the server.
+4. The server validates the name and creates a new ticket.
+5. The server stores the ticket in SQLite.
+6. The server returns the ticket number and status after successful storage.
+7. The client displays the new ticket number and status and makes the number available for ticket lookup.
+
+**Acceptance criteria:**
+
+- A name is required and cannot consist only of whitespace.
+- After trimming leading and trailing whitespace, the name must contain between 1 and 50 characters.
+- The ticket number is generated by the server, not by the client.
+- Each successfully created ticket has a unique number and the initial status `WAITING`.
+- The client displays a newly created ticket as successful only after receiving a successful server response.
+- If storage fails before the operation is committed, the server must not claim that the ticket was created successfully.
+- If the response is lost after the request was sent, the client must not assume that the ticket was either created or rolled back; the outcome may be unknown (see FR-07).
+
+### FR-02 — View Queue Information
+
+**Actors:** Student, Service Staff, Public Queue Display Viewer.
+
+The system shall display queue information retrieved from the server.
+
+**Public information (Student Dashboard and Queue Display):**
+
+- Ticket number currently being served, if any.
+- Number of tickets waiting.
+- List of waiting ticket numbers in FIFO order.
+- No student names.
+
+**Staff information:**
+
+- Ticket number and student name currently being served, if any.
+- List of waiting ticket numbers and student names.
+- Number of tickets waiting.
+
+**Acceptance criteria:**
+
+- Queue information comes from the server rather than from a separate client-side database.
+- Waiting tickets are returned in FIFO order.
+- The waiting count corresponds to the number of waiting tickets.
+- An empty queue and the absence of a currently served ticket can be represented.
+- Each view provides a manual **Refresh** action for obtaining the current queue information.
+- The server returns staff-only information only after validating the staff PIN.
+- The dedicated Queue Display is read-only: it presents public queue information and does not create, call, or complete tickets.
+- The Queue Display uses the same public information access as the Student Dashboard; a separate staff PIN is not required.
+- Information represents the most recent successful retrieval, not necessarily the continuously changing current server state.
+
+### FR-03 — Check Ticket Status and Queue Position
+
+**Actor:** Student.
+
+The system shall allow a student to enter a ticket number and view information about that ticket.
+
+**Displayed information:**
+
+- The ticket number being checked.
+- Ticket status.
+- Queue position, when applicable.
+- Estimated waiting time, when applicable.
+
+**Acceptance criteria:**
+
+- The number must follow the ticket-number format defined in Section 6.2.
+- An invalid ticket-number format or a ticket that does not exist must produce understandable feedback.
+- The public ticket lookup must not expose student names.
+- For a `WAITING` ticket, the position is one-based within the waiting queue (the earliest waiting ticket is position 1).
+- For a `SERVING` ticket, the position and estimated waiting time are both 0.
+- For a `DONE` ticket, position and estimated waiting time are not applicable and may be displayed as a dash.
+- The server calculates the position and estimated waiting time according to Section 6.6; the client displays the returned result.
+
+### FR-04 — Call the Next Ticket
+
+**Actor:** Service Staff.
+
+The system shall allow authorized service staff to call the earliest ticket with status `WAITING`.
+
+**Main flow:**
+
+1. The staff member requests to call the next ticket.
+2. The server validates the staff PIN.
+3. The server checks whether a ticket is already being served.
+4. If a ticket is being served, the request is rejected.
+5. Otherwise, the server selects the earliest waiting ticket.
+6. The server changes its status to `SERVING`, records the call time, and saves the change.
+7. The server returns the result to the staff client.
+
+**Acceptance criteria:**
+
+- A valid staff PIN is required.
+- No more than one ticket may have status `SERVING` at a time.
+- If a ticket is already being served, the operation is rejected with `ALREADY_SERVING`.
+- If no ticket is waiting and no ticket is active, the operation returns `QUEUE_EMPTY`.
+- The waiting ticket is selected by the server, according to FIFO order.
+- Selection and status change must be protected against conflicting concurrent requests.
+- The staff client provides feedback on the result and can retrieve the updated queue.
+
+### FR-05 — Complete the Current Service
+
+**Actor:** Service Staff.
+
+The system shall allow authorized staff to complete the ticket currently being served.
+
+**Main flow:**
+
+1. The staff member identifies and confirms the current active ticket.
+2. The client sends the active ticket number and staff PIN to the server.
+3. The server validates the PIN and locates the ticket.
+4. The server verifies that the ticket has status `SERVING`.
+5. The server changes the ticket status to `DONE`, records the completion time, and persists the change.
+6. The server returns the result to the staff client.
+
+**Acceptance criteria:**
+
+- A valid staff PIN is required.
+- Only a ticket with status `SERVING` may be completed.
+- A ticket with status `WAITING` or `DONE` must not be completed.
+- Rejected operations must not change the ticket status or timestamps.
+- A successful completion is stored in SQLite.
+- Completion does not automatically call the next ticket.
+- The staff client provides the operation result and can retrieve the updated queue.
+
+### FR-06 — Persist Queue Data
+
+The system shall store queue records in a server-side SQLite database.
+
+**Acceptance criteria:**
+
+- Queue records are retained after a normal server shutdown and restart using the same database.
+- Restarting the server must not cause existing ticket numbers to be reused or duplicated.
+- Ticket status changes and their associated timestamps are recorded persistently.
+- The existing active ticket, if any, remains identifiable after a normal server restart.
+- The client does not access or modify the SQLite database directly.
+
+### FR-07 — Handle Connection Failures and Errors
+
+The system shall handle errors that may occur during input validation, communication, authorization, and server-side processing.
+
+**Required scenarios:**
+
+- The server is unavailable or stopped.
+- A connection is refused, interrupted, or times out.
+- A client disconnects before or during request processing.
+- A request contains malformed JSON or has an invalid structure.
+- A request contains an unsupported command.
+- User input fails validation.
+- A protected staff operation is requested with an invalid or missing PIN.
+- A ticket cannot be found or its status does not allow the requested operation.
+- The server encounters an internal or database error.
+- The client cannot parse or use a received response.
+
+**Acceptance criteria:**
+
+- The client provides understandable feedback rather than silently treating failed communication as a successful operation.
+- A server outage is detected when the client makes a request that fails. An idle client is not required to detect the outage immediately.
+- A disconnected client or failed request does not terminate the server or prevent other clients from being served.
+- The server handles incomplete requests without performing the requested operation.
+- Communication uses a configured timeout; the initial default is five seconds.
+- Socket operations are performed without blocking normal GUI event processing while a request is pending.
+- Socket resources and request-handling threads are released when processing ends or communication fails.
+- The system does not automatically retry an operation that changes queue data when its outcome is uncertain. Users are directed to verify the queue or ticket state before retrying.
+- When the server becomes available again, the client can attempt a new request or Refresh without requiring a permanent connection.
+
+> **Connection status:** Each TCP connection is used for one request and one response. A GUI connection indicator therefore reflects the most recent communication attempt, not a persistent authenticated session or continuous availability monitoring.
+
+---
+
+## 6. Business Rules
+
+### 6.1 Ticket Status
+
+| Status | Meaning |
 | --- | --- |
-| `WAITING` | Mahasiswa menunggu pelayanan. |
-| `SERVING` | Mahasiswa sedang dilayani. |
-| `DONE` | Pelayanan mahasiswa telah selesai. |
+| `WAITING` | The student is waiting for service. |
+| `SERVING` | The student is currently being served. |
+| `DONE` | The service has been completed. |
 
-Transisi status yang diperbolehkan:
+Allowed state transitions:
 
 ```text
-WAITING  -->  SERVING  -->  DONE
+WAITING --> SERVING --> DONE
 ```
 
-Transisi lain tidak diperbolehkan pada versi pertama.
+All other state transitions are outside the scope of this version.
 
-### 6.2 Aturan Penomoran
+### 6.2 Ticket Numbering
 
-1. Nomor antrean dibuat oleh server.
-2. Format nomor antrean adalah `Q` diikuti nomor urut minimal empat digit, misalnya `Q0001`.
-3. Nomor antrean harus unik.
-4. Nomor dibuat berdasarkan data yang berhasil disimpan.
-5. Nomor tidak direset otomatis setiap hari pada versi pertama.
+1. Ticket numbers are generated by the server.
+2. A ticket number consists of the letter `Q` followed by at least four decimal digits (e.g., `Q0001`, `Q9999`, and `Q10000`).
+3. Each stored ticket number must be unique.
+4. Ticket numbers are based on the identity of the stored record.
+5. The first version does not automatically reset ticket numbers every day.
 
-### 6.3 Aturan Urutan Antrean
+### 6.3 Queue Order
 
-- Sistem menggunakan prinsip **FIFO (First In, First Out)**.
-- Tiket yang lebih dahulu terdaftar diproses lebih dahulu.
-- Urutan ditentukan berdasarkan waktu pendaftaran dan ID database sebagai pemecah urutan jika waktu sama.
-- Server menjadi satu-satunya pihak yang mengatur urutan antrean.
+- Queue processing follows the **First In, First Out (FIFO)** principle.
+- Earlier registered waiting tickets are called first.
+- Queue order is determined by the recorded creation time, with the database record ID used to break ties when creation times are equal.
+- The server, not the client, determines the service order.
 
-### 6.4 Aturan Loket
+### 6.4 Service Counter Rules
 
-- Versi pertama hanya memiliki satu loket pelayanan.
-- Maksimal satu tiket berstatus `SERVING`.
-- Tiket berikutnya baru dapat dipanggil setelah tiket aktif diselesaikan.
+- The first version supports one service category and one service counter.
+- At most one ticket may have status `SERVING`.
+- The next ticket may be called only after the current ticket has been completed.
+- Completing a ticket returns the counter to an idle state until staff explicitly call the next ticket.
 
-### 6.5 Aturan Akses dan Privasi
+### 6.5 Access Control and Privacy
 
-- Mahasiswa tidak memerlukan akun untuk mengambil antrean.
-- Petugas menggunakan PIN untuk fungsi yang membutuhkan hak akses petugas.
-- PIN diverifikasi di server.
-- Informasi publik tidak menampilkan nama mahasiswa.
-- Nama mahasiswa hanya ditampilkan pada tampilan petugas yang telah terotorisasi.
+- Students do not need an account or a PIN to obtain a ticket or use public queue functions.
+- Staff operations require a PIN validated by the server for each protected request.
+- A staff PIN is not a persistent login session or an individual staff account.
+- Student names are excluded from public queue information and public ticket lookup responses, including the Queue Display.
+- Student names may be returned for authorized staff operations only where needed.
+- The staff PIN must not be embedded in the client source code, committed as a real credential, or exposed in response messages.
+- Use fictional student names and a dedicated test PIN for demonstrations and testing.
 
-### 6.6 Perkiraan Waktu Tunggu
+### 6.6 Estimated Waiting Time
 
-Versi pertama menggunakan rata-rata waktu pelayanan awal sebesar **5 menit per tiket**.
+The initial average service duration is **5 minutes per ticket**. The server calculates the estimated waiting time from the current queue state.
 
-Rumus:
+For a waiting ticket:
 
-$$
-\text{Estimasi Waktu Tunggu} = \text{Jumlah Tiket di Depan} \times 5 \text{ menit}
-$$
+```text
+Estimated waiting time (minutes) =
+    (queue position - 1 + active ticket count) × 5
+```
 
-Jumlah tiket di depan memperhitungkan tiket yang sedang dilayani, jika ada, serta tiket `WAITING` yang lebih dahulu terdaftar.
+The active ticket count is 1 if a ticket is currently being served, or 0 otherwise. Queue position is counted among waiting tickets only, starting at 1.
 
-Estimasi ini hanya perkiraan sederhana, bukan jaminan waktu pelayanan.
+If a ticket is second in the waiting queue while another ticket is being served:
+
+```text
+(2 - 1 + 1) × 5 = 10 minutes
+```
+
+| Ticket status | Position | Estimated wait |
+| --- | --- | --- |
+| `WAITING` | 1 or greater | Non-negative estimated minutes |
+| `SERVING` | 0 | 0 minutes |
+| `DONE` | Not applicable | Not applicable |
+
+This value is an approximate waiting time based on a fixed service duration. It does not account for the remaining duration of an active service and is not a guaranteed service time.
 
 ---
 
-## 7. Kebutuhan Antarmuka Pengguna
+## 7. User Interface Requirements
+
+The desktop client provides three navigable views: Student Dashboard, Staff Dashboard, and Queue Display. The interface uses Indonesian user-facing labels in the current application. This English document uses English names to describe their functions and includes the existing labels where useful.
 
 ### 7.1 Student Dashboard
 
-Halaman mahasiswa setidaknya memiliki:
+The Student Dashboard shall provide:
 
-- Nama aplikasi.
-- Input nama mahasiswa.
-- Tombol **Take Queue**.
-- Tampilan nomor antrean yang diperoleh.
-- Input nomor antrean untuk pemeriksaan status.
-- Informasi nomor yang sedang dilayani.
-- Jumlah dan daftar nomor antrean yang menunggu.
-- Informasi posisi dan estimasi waktu tunggu.
-- Tombol **Refresh**.
-- Indikator atau pesan status koneksi.
+- Application name and navigation.
+- Student name input.
+- **Ambil Nomor** (Take Ticket) button.
+- Newly assigned ticket number and status feedback.
+- Ticket number input and **Cek Status** (Check Status) button.
+- Ticket status, queue position, and estimated waiting time.
+- Current ticket and waiting ticket count.
+- List of waiting ticket numbers.
+- **Refresh** button for public queue information.
+- Connection status or an understandable connection error message.
 
 ### 7.2 Staff Dashboard
 
-Halaman petugas setidaknya memiliki:
+The Staff Dashboard shall provide:
 
-- Input PIN petugas.
-- Informasi nomor dan nama yang sedang dilayani.
-- Tabel antrean yang menunggu.
-- Jumlah antrean yang menunggu.
-- Tombol **Call Next**.
-- Tombol **Complete**.
-- Tombol **Refresh**.
-- Indikator koneksi server.
-- Pesan hasil operasi dan kesalahan.
+- Masked staff PIN input.
+- Current ticket number and student name.
+- Waiting queue table displaying ticket numbers and student names.
+- Waiting ticket count.
+- **Panggil Berikutnya** (Call Next) and completion actions.
+- Confirmation of ticket completion.
+- **Refresh** button.
+- Connection status and operation feedback.
 
-### 7.3 Pedoman Desain
+Staff authorization is checked by the server when a protected action is requested. Opening the Staff Dashboard does not by itself authorize access to private queue information.
 
-Antarmuka menggunakan prinsip sederhana, konsisten, dan mudah dipahami.
+### 7.3 Public Queue Display
 
-Palet warna yang disarankan:
+The Queue Display shall provide:
 
-| Peran | Warna | Penggunaan |
+- A prominent current ticket number.
+- Total number of waiting tickets.
+- A public list of waiting ticket numbers in FIFO order.
+- **Refresh** button for manually retrieving the latest queue information.
+- Feedback when the queue is empty, unavailable, or cannot be refreshed.
+
+The Queue Display shall not provide student-name information, ticket creation controls, staff-only controls, or an additional authorization role.
+
+### 7.4 Visual Design Guidelines
+
+The interface should remain simple, consistent, readable, and easy to understand.
+
+The following baseline palette reflects the design direction used in the application. Component-specific colors may be adjusted for readability and contrast.
+
+| Role | Color | Usage |
 | --- | --- | --- |
-| Primary | `#14213D` | Identitas utama dan navigasi. |
-| Secondary | `#3B82F6` | Tombol utama dan elemen interaktif. |
-| Background | `#F8FAFC` | Latar halaman. |
-| Success | `#16A34A` | Operasi berhasil atau status selesai. |
-| Warning | `#F59E0B` | Status menunggu atau perhatian. |
-| Text | `#1E293B` | Teks utama. |
+| Primary | `#14213D` | Application identity and header |
+| Secondary | `#3B82F6` | Accent and interactive elements |
+| Background | `#F8FAFC` | Main application background |
+| Surface | `#FFFFFF` | Cards and content areas |
+| Success | `#16A34A` | Successful operations and positive status |
+| Warning | `#F59E0B` | Waiting state or information requiring attention |
+| Danger | `#DC2626` | Errors and failed operations |
+| Text | `#1E293B` | Primary text |
 
-Prinsip tampilan:
+**UI principles:**
 
-- Nomor antrean menjadi elemen yang mudah terlihat.
-- Status menggunakan label teks dan warna yang konsisten.
-- Tombol utama mudah ditemukan.
-- Informasi tidak terlalu padat.
-- Setiap tindakan pengguna memperoleh umpan balik.
+- Ticket numbers should be easy to locate and read.
+- Text labels should communicate status rather than relying on color alone.
+- Primary actions should be identifiable.
+- Each user action should provide clear feedback.
+- Views should not present a successful result when the request or response is invalid.
+- Data obtained from previous requests should not be mistaken for a newly retrieved server state after a failed refresh.
+- Network requests should run outside the GUI event-processing thread so the application remains responsive.
 
 ---
 
-## 8. Persyaratan Non-Fungsional
+## 8. Non-functional Requirements
 
-| ID | Aspek | Persyaratan / Target |
+| ID | Aspect | Requirement / Target |
 | --- | --- | --- |
-| NFR-01 | Performance | Target respons normal maksimal 1 detik pada pengujian jaringan lokal. |
-| NFR-02 | Concurrent Access | Server ditargetkan mampu menangani minimal 10 client pada skenario pengujian. |
-| NFR-03 | Reliability | Terputusnya satu client tidak boleh menghentikan server atau client lain. |
-| NFR-04 | Persistence | Data tetap tersedia setelah server dimulai ulang secara normal. |
-| NFR-05 | Usability | Navigasi dan fungsi utama dapat dipahami tanpa instruksi yang panjang. |
-| NFR-06 | Access Control | PIN petugas diverifikasi di server. |
-| NFR-07 | Privacy | Informasi publik tidak menampilkan nama mahasiswa. |
-| NFR-08 | Maintainability | GUI, komunikasi jaringan, aturan antrean, dan penyimpanan data dipisahkan ke komponen berbeda. |
+| NFR-01 | Performance | The target response time for a normal request in a local-area network (LAN) is at most 1 second. |
+| NFR-02 | Concurrent Access | The server is targeted to support at least 10 concurrent clients in a controlled test scenario without violating queue consistency. |
+| NFR-03 | Reliability | A single failed or disconnected client must not stop the server or other clients from functioning. |
+| NFR-04 | Persistence | Queue records and their statuses remain available after restarting the server normally with the same database. |
+| NFR-05 | Usability | Users should understand navigation, core actions, and operation feedback without lengthy instructions. |
+| NFR-06 | Access Control | Staff-only requests must be validated against the server-side PIN. |
+| NFR-07 | Privacy | Public queue information and public ticket lookup results must not expose student names. |
+| NFR-08 | Maintainability | Presentation, network communication, queue business logic, data models, and persistence are separated into components with clear responsibilities and documented interfaces. |
 
-> Target di atas merupakan kriteria yang harus diuji. Target tidak boleh ditulis sebagai hasil yang sudah tercapai sebelum pengujian dilakukan.
+> **Evaluation conditions:** These are acceptance targets, not measured outcomes. The one-second target concerns normal request–response latency on a LAN, not a guarantee under every workload. The five-second socket timeout is distinct from the performance target. Record the hardware, software, network, workload, test results, and failures in the test evidence.
 
 ---
 
-## 9. Gambaran Arsitektur Produk
+## 9. Product Architecture Overview
 
-AntriKampus menggunakan arsitektur client--server yang terdiri dari:
+AntriKampus is a layered desktop client–server application. Its architecture separates presentation, network communication, business logic, the ticket model, and persistence.
 
 ### 9.1 Client
 
-Client bertanggung jawab untuk:
+The client is responsible for:
 
-- Menampilkan antarmuka menggunakan Tkinter.
-- Mengambil input pengguna.
-- Mengirim request JSON ke server melalui TCP Socket.
-- Menerima response dari server.
-- Menampilkan hasil operasi atau pesan kesalahan.
+- Displaying the Student Dashboard, Staff Dashboard, and public Queue Display using Tkinter.
+- Collecting and validating user input where appropriate.
+- Encoding requests as JSON and communicating with the server through TCP sockets.
+- Receiving and interpreting responses.
+- Presenting server results, operation feedback, and connection errors.
+- Retrieving updated queue information on demand.
+
+The client must not determine the next ticket to be served or update the database directly.
 
 ### 9.2 Server
 
-Server bertanggung jawab untuk:
+The server is responsible for:
 
-- Menerima koneksi client.
-- Membaca dan memvalidasi request.
-- Memeriksa PIN petugas untuk operasi terotorisasi.
-- Memanggil fungsi pengelola antrean.
-- Mengelola beberapa koneksi menggunakan threading.
-- Mengirim response JSON kepada client.
+- Listening for incoming TCP client connections.
+- Reading and validating JSON requests according to the communication protocol.
+- Validating the staff PIN for protected operations.
+- Delegating queue operations to the queue management component.
+- Handling incoming connections with multiple threads.
+- Coordinating operations that could otherwise conflict.
+- Returning JSON responses and handling communication or processing failures.
+
+The server is the authoritative source of ticket numbers, queue order, ticket status, and waiting-time estimates.
 
 ### 9.3 Database
 
-Database SQLite berada di sisi server dan bertanggung jawab untuk:
+SQLite is managed by the server and is responsible for:
 
-- Menyimpan tiket antrean.
-- Mengambil informasi tiket.
-- Memperbarui status tiket.
-- Menjaga keunikan nomor antrean.
+- Storing queue ticket records.
+- Retrieving ticket information.
+- Persisting status changes and timestamps.
+- Enforcing ticket-number uniqueness and valid status values.
 
-**Prinsip penting:** client tidak boleh membaca atau mengubah file SQLite secara langsung. Seluruh akses data dilakukan melalui server.
+**Architectural constraint:** Clients must not read or modify the SQLite database directly. All access to queue data is mediated by the server.
+
+For detailed class relationships, module responsibilities, data design, and implementation interfaces, refer to `design.md`. For message formats and command semantics, refer to `protocol.md`.
 
 ---
 
-## 10. Teknologi yang Digunakan
+## 10. Technologies
 
-| Komponen | Teknologi | Kegunaan |
+| Component | Technology | Purpose |
 | --- | --- | --- |
-| Bahasa pemrograman | Python 3 | Implementasi aplikasi. |
-| GUI | Tkinter | Antarmuka desktop. |
-| Networking | TCP Socket | Komunikasi client--server. |
-| Data exchange | JSON | Format pertukaran pesan. |
-| Concurrency | Threading | Menangani beberapa koneksi client. |
-| Database | SQLite | Penyimpanan data antrean. |
-| Testing | `unittest` | Pengujian otomatis. |
-| Version control | Git dan GitHub | Pengelolaan perubahan kode. |
+| Programming language | Python 3 | Application implementation |
+| GUI | Tkinter and ttk | Desktop user interface |
+| Networking | TCP sockets | Client–server communication |
+| Data exchange | JSON (UTF-8) | Request and response representation |
+| Concurrency | Python threading | Concurrent connections and responsive GUI communication |
+| Database | SQLite | Persistent queue data storage |
+| Testing | Python `unittest` | Automated unit, protocol, and integration tests |
+| Version control | Git and GitHub | Source code and documentation management |
 
 ---
 
-## 11. Kriteria Keberhasilan Produk
+## 11. Product Success Criteria
 
-AntriKampus dinyatakan memenuhi tujuan MVP apabila:
+The MVP is considered successful when evidence demonstrates that:
 
-1. Mahasiswa dapat mengambil nomor antrean melalui GUI.
-2. Nomor antrean dibuat oleh server dan tidak duplikat.
-3. Mahasiswa dapat memeriksa status antreannya.
-4. Petugas dapat melihat daftar antrean setelah PIN tervalidasi.
-5. Petugas dapat memanggil antrean berikutnya.
-6. Petugas dapat menyelesaikan pelayanan.
-7. Urutan pelayanan mengikuti FIFO.
-8. Informasi dari beberapa client berasal dari server yang sama.
-9. Data tetap tersedia setelah server dimulai ulang secara normal.
-10. Server dapat menangani beberapa client tanpa menghentikan seluruh aplikasi.
-11. Kesalahan koneksi dan request ditangani dengan baik.
-12. Fungsi utama memiliki bukti pengujian yang terdokumentasi.
+1. Students can obtain a queue ticket through the GUI.
+2. Ticket numbers are generated by the server, remain unique, and are stored correctly.
+3. Students can check ticket status, queue position, and estimated waiting time.
+4. Students and public display viewers can retrieve queue information without student names.
+5. Authorized service staff can view complete queue information.
+6. Staff can call the next waiting ticket and complete the current service.
+7. Service order follows FIFO and no more than one ticket is being served.
+8. Multiple clients retrieve their information from the same server.
+9. Ticket records remain available after a normal server restart.
+10. Server and client connection failures are handled without corrupting the queue.
+11. The defined concurrent-access and performance targets are evaluated using appropriate test scenarios.
+12. Core requirements have traceable test evidence, including the results of actual end-to-end testing.
+
+A requirement that has not been tested or has failed testing must be recorded accordingly rather than reported as achieved.
 
 ---
 
-## 12. Rencana Pengujian Tingkat Produk
+## 12. High-Level Test Plan
 
-Pengujian rinci akan ditulis pada dokumen `test_plan.md`. Pada tingkat PRD, area pengujian yang wajib dicakup adalah:
+Detailed test cases are maintained in `test_plan.md`.
 
-| Area | Fokus Pengujian |
+| Test Area | Focus |
 | --- | --- |
-| Functional Testing | Pengambilan tiket, pemeriksaan status, pemanggilan, dan penyelesaian. |
-| Networking Testing | Koneksi client--server, request-response, dan koneksi terputus. |
-| Multi-client Testing | Beberapa client mengakses server yang sama. |
-| Concurrency Testing | Permintaan antrean terjadi secara bersamaan. |
-| Persistence Testing | Data tetap tersedia setelah server restart. |
-| Error Handling | Input tidak valid, PIN salah, tiket tidak ditemukan, dan server tidak aktif. |
-| Usability Testing | Mahasiswa dan petugas dapat menggunakan fungsi utama. |
+| Functional and Unit Testing | Ticket creation, status, position, wait estimates, FIFO, calling, and completion. |
+| Protocol and Authorization Testing | Valid and invalid messages, framing, PIN validation, public response privacy, and error codes. |
+| Stub and Interface Testing | Test client–server and other component contracts using controlled responses and failure scenarios. |
+| Integration and GUI Testing | Verify the Student Dashboard, Staff Dashboard, and public Queue Display with the actual server. |
+| Multi-client and Concurrency Testing | Verify unique ticket numbers, a single active ticket, and consistent queue state when requests overlap. |
+| Persistence Testing | Reopen the same database and restart the server to verify retained state. |
+| Network Failure Testing | Verify server-down and client-down handling, timeouts, uncertain mutation outcomes, and recovery. |
+| Distributed Testing | Run the server and clients on separate devices over a trusted LAN. |
+| Performance Testing | Measure response times and evaluate the defined performance and concurrency targets. |
+| Usability Testing | Observe whether users can perform basic tasks and understand the interface and feedback. |
 
-Hasil aktual, status pass/fail, dan bukti pengujian harus diisi setelah pengujian dilakukan.
+Actual results, PASS/FAIL/BLOCKED/NOT RUN status, and supporting evidence must be recorded after testing. Stub tests and loopback tests do not by themselves establish successful integration with the real server or operation across separate networked devices.
 
 ---
 
-## 13. Risiko dan Mitigasi
+## 13. Risks and Mitigation
 
-| Risiko | Dampak | Mitigasi |
+| Risk | Impact | Mitigation |
 | --- | --- | --- |
-| Server tidak aktif | Client tidak dapat melakukan operasi. | Tampilkan pesan koneksi gagal dan sediakan opsi mencoba kembali. |
-| Koneksi terputus | Request tidak memperoleh respons. | Gunakan timeout dan penanganan exception. |
-| Permintaan bersamaan | Nomor atau status antrean dapat tidak konsisten. | Gunakan lock dan transaksi database pada operasi kritis. |
-| Format JSON salah | Server gagal memproses request. | Validasi struktur dan tipe data request. |
-| PIN petugas tidak valid | Operasi petugas tidak boleh dijalankan. | Verifikasi PIN di server. |
-| Waktu pengerjaan terbatas | Fitur inti berisiko tidak selesai. | Prioritaskan MVP dan hindari fitur di luar ruang lingkup. |
-| Integrasi antarmodul terlambat | Aplikasi tidak dapat didemonstrasikan secara utuh. | Sepakati kontrak antarmodul dan lakukan integrasi sejak fungsi dasar tersedia. |
+| Server unavailable | Clients cannot retrieve or modify queue data. | Handle failed requests and allow manual recovery through a new request. |
+| Lost response or interrupted connection | The outcome of a mutation may be unknown. | Use timeouts, avoid automatic mutation retries, and verify server state before retrying. |
+| Concurrent requests | Ticket duplication or conflicting status changes may occur. | Protect critical queue operations with synchronization and use database transactions. |
+| Invalid JSON or request fields | Requests cannot be processed reliably. | Validate message structure and input on the server. |
+| Incorrect staff PIN | Unauthorized use of staff functions may be attempted. | Validate the PIN server-side for each protected operation. |
+| Public exposure of student names | Personal information may be disclosed. | Return only public fields to student and display views; use fictional data in testing. |
+| Outdated queue information | A manually refreshed view may no longer match the server state. | Provide manual refresh and explicit communication-failure feedback; treat the previous response as a snapshot. |
+| Database failure | A queue operation may not be persisted successfully. | Use database transactions, report errors, and avoid claiming success before storage completes. |
+| Limited development time | Core requirements may remain unverified. | Prioritize the MVP and avoid unrelated features. |
+| Interface mismatch | Frontend and backend components may interpret requests differently. | Maintain one protocol specification, synchronize component interfaces, and run contract and integration tests. |
 
 ---
 
-## 14. Batasan Produk
+## 14. Product Limitations
 
-Versi pertama AntriKampus memiliki batasan berikut:
-
-1. Hanya mendukung satu jenis layanan dan satu loket.
-2. Pembaruan informasi antrean dilakukan melalui tombol Refresh.
-3. Perkiraan waktu tunggu menggunakan nilai rata-rata tetap.
-4. Mahasiswa tidak menggunakan akun.
-5. Belum tersedia notifikasi otomatis.
-6. Prototipe menggunakan TCP tanpa TLS sehingga tidak boleh dianggap aman untuk penggunaan produksi pada jaringan publik.
-7. Sistem dirancang untuk demonstrasi akademik dan belum ditujukan sebagai sistem operasional kampus.
-
----
-
-## 15. Keterkaitan dengan Komponen Penilaian
-
-| Komponen Penilaian | Bobot | Kontribusi PRD |
-| --- | --- | --- |
-| Design | 20 poin | Menjelaskan masalah, pengguna, kebutuhan, ruang lingkup, dan kriteria keberhasilan. |
-| Implementation | 50 poin | Menjadi acuan fitur, teknologi, dan perilaku sistem yang harus diwujudkan. |
-| Analysis / Evaluation | 25 poin | Menentukan area pengujian dan target yang perlu dievaluasi. |
-| Conclusion | 5 poin | Menjadi dasar untuk membandingkan tujuan awal dengan hasil akhir. |
-| **Total** | **100 poin** |  |
-
-PRD tidak menggantikan bukti implementasi dan pengujian. Setiap klaim bahwa suatu fitur berhasil harus didukung oleh aplikasi yang berjalan dan hasil pengujian.
+1. The first version supports one service category and one service counter.
+2. Queue information is updated through manual requests and Refresh actions; no periodic refresh or automatic push mechanism is included.
+3. Estimated waiting time uses a fixed initial average service duration.
+4. Students do not use individual accounts. A ticket may be looked up by its number without a login.
+5. The staff PIN is a simple shared authorization mechanism rather than individual account management.
+6. Communication uses TCP without TLS; transmitted information and PINs are not encrypted by this application.
+7. A lost response after a modifying request has been sent may leave the result uncertain.
+8. The database is local to the server; production deployment, high availability, and advanced operational controls are outside the MVP.
+9. The application is intended for academic demonstration on a trusted local network, rather than production operation on a public network.
 
 ---
 
-## 16. Asumsi dan Keputusan yang Perlu Dijaga
+## 15. Relationship to Final Project Assessment
 
-Keputusan berikut menjadi acuan awal selama implementasi:
+The following mapping reflects the grading components listed in the EF234302 OOP Final Exam specification.
 
-- Satu server menjadi pusat pengelolaan antrean.
-- Database hanya diakses oleh server.
-- Satu loket hanya dapat memiliki satu tiket `SERVING`.
-- Nomor antrean dibuat oleh server dan disimpan secara persisten.
-- Urutan antrean menggunakan FIFO.
-- Mahasiswa dapat mengambil tiket dan memeriksa status tanpa login.
-- Fungsi petugas dilindungi PIN yang diverifikasi di server.
-- Informasi publik tidak menampilkan nama mahasiswa.
-- Client dan server menggunakan format pesan JSON yang ditentukan dalam `protocol.md`.
+| Assessment Component | Points | Contribution of the PRD |
+| --- | ---: | --- |
+| Design | 20 | Defines the product problem, users, scope, requirements, constraints, and success criteria. |
+| Implementation | 50 | Provides the baseline for features, technology choices, and expected system behavior. |
+| Analysis / Evaluation | 25 | Defines measurable criteria and requirements that should be evaluated using actual test evidence. |
+| Conclusion | 5 | Provides a baseline for comparing the original product objectives with the final outcome. |
+| **Total** | **100** | |
 
-Jika salah satu keputusan perlu diubah, perubahan harus dibahas terlebih dahulu dan diterapkan secara konsisten pada PRD, `protocol.md`, `design.md`, source code, serta test plan.
+The PRD supports the project's documentation requirements but does not replace the system design, detailed interface specification, source code, user documentation, test evidence, or the final project report.
 
 ---
 
-## 17. Dokumen Terkait
+## 16. Assumptions and Baseline Decisions
 
-Dokumen proyek yang melengkapi PRD ini:
+The project is based on the following decisions:
 
-| Dokumen | Tujuan |
-| --- | --- |
-| `protocol.md` | Menetapkan format request-response JSON dan aturan komunikasi client--server. |
-| `design.md` | Menjelaskan struktur folder, arsitektur, Use Case Diagram, Class Diagram, dan Activity Diagram. |
-| `test_plan.md` | Menjelaskan skenario, langkah, expected result, dan pencatatan hasil pengujian. |
-| `user_guide.md` | Menjelaskan cara menggunakan aplikasi untuk mahasiswa dan petugas. |
-| `troubleshooting.md` | Menjelaskan masalah umum dan langkah penanganannya. |
+- One server is the central authority for all queue operations.
+- SQLite is accessed only by the server.
+- One service counter can have at most one ticket in the `SERVING` state.
+- The server generates unique ticket numbers and stores them persistently.
+- Queue service order follows FIFO.
+- Students can obtain and check tickets without an account.
+- A server-validated PIN protects staff operations.
+- Public information does not include student names.
+- The public Queue Display reuses the student/public queue information contract and introduces no additional command or role.
+- Client and server exchange messages using the JSON-based TCP protocol specified in `protocol.md`.
+- Queue information is retrieved on demand, and connection status is based on communication attempts rather than a permanent session.
+
+Any proposed change to these baseline decisions should be reviewed by the team. Once agreed, the PRD, system design, communication protocol, source code, and affected test cases should be updated consistently.
 
 ---
 
-**Akhir Dokumen --- AntriKampus PRD v1.0**
+**End of Document — AntriKampus PRD v1.1**

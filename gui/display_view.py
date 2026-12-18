@@ -10,6 +10,7 @@ from .styles import Theme
 class DisplayView(ttk.Frame):
 
     def __init__(self, parent, app):
+        """Siapkan state display lalu bangun seluruh widget."""
         super().__init__(parent)
 
         self.app = app
@@ -29,6 +30,7 @@ class DisplayView(ttk.Frame):
 
 
     def create_widgets(self):
+        """Bangun toolbar, ringkasan, daftar antrean, dan baris informasi."""
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
@@ -75,6 +77,7 @@ class DisplayView(ttk.Frame):
 
 
     def create_summary(self):
+        """Dua ringkasan: nomor yang sedang dilayani dan jumlah yang menunggu."""
 
         summary = ttk.Frame(self)
 
@@ -155,6 +158,7 @@ class DisplayView(ttk.Frame):
 
 
     def create_waiting_list(self):
+        """Daftar nomor antrean yang menunggu beserta scrollbar."""
 
         card = ttk.Frame(
             self,
@@ -216,6 +220,7 @@ class DisplayView(ttk.Frame):
 
 
     def refresh_queue(self):
+        """Minta data antrean terbaru dari server."""
 
         request = {
             "cmd": "GET_QUEUE",
@@ -226,6 +231,7 @@ class DisplayView(ttk.Frame):
 
 
     def show_queue(self, response):
+        """Validasi data antrean lalu perbarui ringkasan dan daftarnya."""
 
         current = response["current_ticket"]
         waiting = response["waiting_tickets"]
@@ -290,6 +296,7 @@ class DisplayView(ttk.Frame):
 
 
     def set_busy(self, busy):
+        """Kunci tombol refresh dan navigasi selama request berjalan."""
 
         self.busy = busy
 
@@ -307,6 +314,7 @@ class DisplayView(ttk.Frame):
 
 
     def send_request(self, request):
+        """Kirim request di thread terpisah agar UI tidak beku, lalu jadwalkan pengecekan hasilnya."""
 
         if self.busy:
             return
@@ -328,6 +336,7 @@ class DisplayView(ttk.Frame):
         )
 
         def worker():
+            """Menjalankan request socket di luar thread UI."""
 
             try:
 
@@ -357,6 +366,7 @@ class DisplayView(ttk.Frame):
 
 
     def check_result(self):
+        """Poll hasil worker di thread UI, cek protokol, lalu tampilkan data."""
 
         self.poll_job = None
 
@@ -435,8 +445,14 @@ class DisplayView(ttk.Frame):
                 "Data antrean tidak sesuai protokol."
             )
 
+    def clear_display(self, message):
+        self.current_var.set("-")
+        self.count_var.set("-")
+        self.waiting_list.delete(0, tk.END)
+        self.info_var.set(message)
 
     def destroy(self):
+        """Batalkan job polling sebelum widget dihancurkan."""
 
         if self.poll_job is not None:
 

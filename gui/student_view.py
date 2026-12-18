@@ -11,6 +11,7 @@ from .styles import Theme
 class StudentView(ttk.Frame):
 
     def __init__(self, parent, app):
+        """Siapkan state view mahasiswa lalu bangun seluruh widget."""
         super().__init__(parent)
 
         self.app = app
@@ -37,6 +38,7 @@ class StudentView(ttk.Frame):
 
 
     def create_widgets(self):
+        """Bangun tata letak grid utama dan isi tiap bagiannya."""
 
         self.columnconfigure(0, weight=1)
         self.columnconfigure(1, weight=1)
@@ -60,6 +62,7 @@ class StudentView(ttk.Frame):
 
 
     def create_take_ticket(self):
+        """Bagian input nama mahasiswa dan tombol ambil nomor antrean."""
 
         card = ttk.Frame(
             self,
@@ -119,6 +122,7 @@ class StudentView(ttk.Frame):
 
 
     def create_ticket_lookup(self):
+        """Bagian pengecekan status tiket dari nomor yang dimasukkan."""
 
         card = ttk.Frame(
             self,
@@ -172,6 +176,7 @@ class StudentView(ttk.Frame):
 
 
     def create_queue_info(self):
+        """Bagian informasi antrean: ringkasan, tombol refresh, dan daftar nomor."""
 
         card = ttk.Frame(
             self,
@@ -251,6 +256,7 @@ class StudentView(ttk.Frame):
 
 
     def take_ticket(self):
+        """Validasi nama lalu kirim permintaan pengambilan nomor antrean."""
 
         name = self.name_var.get().strip()
 
@@ -273,6 +279,7 @@ class StudentView(ttk.Frame):
 
 
     def show_new_ticket(self, response):
+        """Tampilkan nomor tiket baru dan simpan agar mudah dicek ulang."""
 
         number = response["ticket_number"]
 
@@ -289,6 +296,7 @@ class StudentView(ttk.Frame):
 
 
     def check_ticket(self):
+        """Validasi format nomor tiket (mis. Q0001) lalu minta statusnya."""
 
         number = self.ticket_var.get().strip().upper()
 
@@ -311,6 +319,7 @@ class StudentView(ttk.Frame):
 
 
     def show_ticket_status(self, response):
+        """Tampilkan status, posisi antrean, dan estimasi waktu tunggu."""
 
         status = response["status"]
         position = response["position"]
@@ -332,6 +341,7 @@ class StudentView(ttk.Frame):
 
 
     def refresh_queue(self):
+        """Minta data antrean terbaru dari server."""
 
         request = {
             "cmd": "GET_QUEUE",
@@ -345,6 +355,7 @@ class StudentView(ttk.Frame):
 
 
     def show_queue(self, response):
+        """Perbarui ringkasan antrean dan daftar nomor yang menunggu."""
 
         current = response["current_ticket"]
         waiting_count = response["waiting_count"]
@@ -372,6 +383,7 @@ class StudentView(ttk.Frame):
 
 
     def set_busy(self, busy):
+        """Kunci atau buka tombol selama request masih berjalan."""
 
         state = "disabled" if busy else "normal"
 
@@ -383,6 +395,7 @@ class StudentView(ttk.Frame):
 
 
     def send_request(self, request, on_success):
+        """Kirim request di thread terpisah agar UI tidak beku, lalu kirim hasilnya ke UI thread."""
 
         if self.app.client is None:
             messagebox.showinfo(
@@ -397,6 +410,7 @@ class StudentView(ttk.Frame):
         self.set_busy(True)
 
         def worker():
+            """Menjalankan request socket di luar thread UI."""
             try:
                 response = client.send_request(request)
                 results.put((True, response))
@@ -405,6 +419,7 @@ class StudentView(ttk.Frame):
                 results.put((False, None))
 
         def check_result():
+            """Poll hasil worker di thread UI, cek protokol, lalu panggil on_success."""
 
             try:
                 success, response = results.get_nowait()
