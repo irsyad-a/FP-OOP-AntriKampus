@@ -361,7 +361,3 @@ A successful TCP connection indicates port reachability only; it does not prove 
 | [docs/design.md](docs/design.md) | Architecture, OOP classes, interfaces, diagrams, data and GUI design. |
 | [docs/protocol.md](docs/protocol.md) | TCP/JSON command contract, request and response fields, validation and error behavior. |
 | [docs/test_plan.md](docs/test_plan.md) | Planned test cases, actual execution records, performance evidence and regression history. |
-| Report.PDF | Final project report, evaluation and the actual contribution of each team member. |
-| Declaration.PDF | Signed Academic Integrity Pledge required by the examination specification. |
-
-This README serves as the user-level product documentation, including installation, operation, performance criteria, and troubleshooting. The technical documents provide the detailed specification and design baseline; the report and signed declaration are separate examination deliverables.
