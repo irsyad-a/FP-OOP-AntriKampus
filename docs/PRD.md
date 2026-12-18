@@ -1,5 +1,4 @@
 # AntriKampus — Product Requirements Document (PRD)
-# AntriKampus — Product Requirements Document (PRD)
 
 | Information | Details |
 | --- | --- |
