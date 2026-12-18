@@ -1,5 +1,4 @@
 # AntriKampus — System Design Document
-# AntriKampus — System Design Document
 
 | Information | Details |
 | --- | --- |
